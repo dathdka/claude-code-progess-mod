@@ -1,6 +1,6 @@
 {
   "name": "task-progress",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "Pane tracking the session's todo/task list with a progress bar, percent done and a citadel scene whose windows light as tasks finish",
   "types": "./types/index.d.ts",
   "userConfig": {
@@ -33,6 +33,18 @@
       "title": "Warn when the context or a quota window is nearly full",
       "description": "A toast when the context passes 80% (once per crossing) and when the 5h or 7d quota passes 90% (once per window).",
       "default": true
+    },
+    "accounts": {
+      "type": "string",
+      "title": "Claude accounts to show",
+      "description": "Comma-separated dir=label pairs, e.g. ~/.claude=A,~/.claude-b=B. The session's own directory is always shown.",
+      "default": "~/.claude=A,~/.claude-b=B"
+    },
+    "resumeAfterMinutes": {
+      "type": "number",
+      "title": "Show the resume card after (minutes idle)",
+      "description": "The card above the prompt appears once this session has been idle this long (1-120).",
+      "default": 5
     }
   }
 }

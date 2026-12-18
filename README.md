@@ -30,7 +30,13 @@ Every session with the mod publishes its progress to `~/.claude/task-progress/<s
 · docs          ▰▰▰▰▰▰ 3/3   xong
 ```
 
-`◆` is a session that is idle and not finished (work left, or no task list yet), `▶` is busy, and `·` is anything else: a finished idle session (`xong`) or a status the mod does not know (shown as `<status> <age>`). A session without the mod shows its state only. Past 5 rows the pane adds `+N more`. When a session goes from busy to idle a toast says so; option `isWaitSoundOn` (default off) also plays the jingle. Message a session with `/task-progress-tell <name prefix> <message>`: the first word is matched as a prefix of the session name or id (an exact name wins; an ambiguous prefix lists the candidates with their id), and the rest is the message. Files of ended sessions are removed when they end, and files left by crashed ones after a day.
+`◆` is a session that waits for you: a permission dialog is open (`chờ duyệt`), or it is idle and either its last answer ends with a question or its list has work left (`chờ bạn`); since v0.12.0 an idle session with no list and no question is not counted. A row from another account carries its label (`B·name`). `▶` is busy, and `·` is anything else: a finished idle session (`xong`) or a status the mod does not know (shown as `<status> <age>`). A session without the mod shows its state only. Past 5 rows the pane adds `+N more`. When a session goes from busy to idle a toast says so; option `isWaitSoundOn` (default off) also plays the jingle. Message a session with `/task-progress-tell <name prefix> <message>`: the first word is matched as a prefix of the session name or id (an exact name wins; an ambiguous prefix lists the candidates with their id), and the rest is the message. Files of ended sessions are removed when they end, and files left by crashed ones after a day.
+
+## Band above the prompt (v0.12.0)
+
+- `◆ chờ bạn: B·name (quyền, 3m) · …` — other sessions, of every account in `accounts`, waiting for you: `quyền` = a permission dialog, `trả lời` = idle with a question or work left. Longest wait first; what does not fit becomes `+N`.
+- After `resumeAfterMinutes` idle (default 5, 1-120) the band shows what you last asked, the first sentence of Claude's answer and the `next` step Claude gave the progress tool. It hides on your next prompt. Below 60 columns only the first line shows.
+- `accounts` (default `~/.claude=A,~/.claude-b=B`): which Claude config directories to read. The session's own directory is always read; each session still writes only into its own.
 
 ## Live strip
 

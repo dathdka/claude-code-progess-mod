@@ -1,37 +1,48 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Activity, GaugeState, Item, PlanState, PlanView, Repo, RoadmapPhase, SessionRow, TaskStatus, TrackedPlan } from '../types'
-import { sessionBlock, stripLines } from './blocks'
-import { sceneCells } from './compositor'
-import { isOk, mark, parseProgressInput, present, summarize, withReminder } from './helpers'
-import { EMPTY_ACTIVITY, begin, callLabel, describeDoing, end, touchedDirectory } from './activity'
-import { CARD_PADDING, DEFAULT_COLUMNS, DEFAULT_SOUND_SECONDS, GAUGE_STALE_MS, GIT_POLL_MS, LIST_TOOLS, MAX_SOUND_SECONDS, MIN_SOUND_SECONDS, PLAN_MS, POLL_MS, PROGRESS_TOOL, PROGRESS_TOOL_SPEC, STALE_CALLS, TELL_USAGE, USAGE_MS, USAGE_PROMPT } from './constants'
-import { contextAlarm, formatGauges, freshLimitAlerts, limitName, resetText } from './gauges'
-import { CHROME_ROWS, DEFAULT_BODY_ROWS, MAX_SCENE_COLUMNS, litWindows, sceneLayout, stripRoom } from './layout'
-import { newlyWaiting, parseTell, resolveTarget, visibleRows } from './overview'
-import { MAX_BYTES, NO_ANNOUNCED, applyDoneRecent, currentPhase, freshPhases, isCleanPlanPath, mergePlans, parsePlan, phaseDoneCount, planPathOf, plansOf, shouldResetFocus, touchPlanState, withLedgerState, withParsed } from './plan'
+import type { Activity, GaugeState, Item, PlanState, PlanView, Repo, Resume, RoadmapPhase, SessionRow, TaskStatus, TrackedPlan } from '../types'
+import { isOk, parseProgressInput, summarize, withReminder } from './helpers'
+import { EMPTY_ACTIVITY, begin, callLabel, end, touchedDirectory } from './activity'
+import { BAND_TICK_MS, DEFAULT_RESUME_MINUTES, DEFAULT_SOUND_SECONDS, GAUGE_STALE_MS, GIT_POLL_MS, LIST_TOOLS, MAX_RESUME_MINUTES, MAX_SOUND_SECONDS, MIN_RESUME_MINUTES, MIN_SOUND_SECONDS, PLAN_MS, POLL_MS, PROGRESS_TOOL, PROGRESS_TOOL_SPEC, TELL_USAGE, USAGE_MS, USAGE_PROMPT } from './constants'
+import { contextAlarm, freshLimitAlerts, limitName, resetText } from './gauges'
+import { newlyWaiting, parseTell, resolveTarget } from './overview'
+import { MAX_BYTES, NO_ANNOUNCED, freshPhases, isCleanPlanPath, parsePlan, planPathOf, plansOf, shouldResetFocus, touchPlanState, withLedgerState, withParsed } from './plan'
 import type { Announced } from './plan'
-import { MAX_LIST_ROWS, phaseLines, phaseNumber, shownFocus, taskLines, toneColor } from './planview'
-import type { PlanLine } from './planview'
-import { roadmapLine, roadmapPaths, roadmapPhasesOf, roadmapProgress, roadmapRows } from './roadmap'
-import { isAllDone, timingText } from './progress'
-import { applyReading, cacheRoot, touchRepo, visibleRepos } from './repos'
+import { phaseNumber } from './planview'
+import { roadmapPaths } from './roadmap'
+import { isAllDone } from './progress'
+import { applyReading, cacheRoot, touchRepo } from './repos'
 import type { RootCache } from './repos'
 import { playDone, soundPath } from './sound'
-import { COLORS, barParts, truncate } from './style'
 import { hasSessionIdChanged, pollSessions, publishProgress, removeRecord, resetSyncState } from './sync'
 import { findRoot, logOnce, readLedger, readRoadmap, readStatus, readUsage, resetWatchState } from './watch'
-import { WINDOWS } from './world'
+import { DEFAULT_ACCOUNTS, parseAccounts } from './accounts'
+import type { Account } from './accounts'
+import { renderBand } from './band'
+import { PANE, renderPane } from './pane'
+import { cardLines, endsWithQuestion, firstLine, firstSentence } from './resume'
+import { EMPTY_RESUME } from './share'
+import { appliedPlans } from './planstate'
 
-const PANE = 'task-progress'
-/** The focus header row besides the phase number and name: a space, a space, `[ ‹ ]`, a space and `[ › ]`. */
-const FOCUS_ROW_FIXED = 1 + 1 + 5 + 1 + 5
+const activity = atom({ plugin: 'task-progress', key: 'activity' } as const, EMPTY_ACTIVITY as Activity)
+const finishedAt = atom({ plugin: 'task-progress', key: 'finishedAt' } as const, 0)
+const gauges = atom({ plugin: 'task-progress', key: 'gauges' } as const, null as GaugeState | null)
+const idleCalls = atom({ plugin: 'task-progress', key: 'idleCalls' } as const, 0)
+const planAtom = atom({ plugin: 'task-progress', key: 'plan' } as const, null as PlanState | null)
+const repos = atom({ plugin: 'task-progress', key: 'repos' } as const, [] as Repo[])
+const roadmapAtom = atom({ plugin: 'task-progress', key: 'roadmap' } as const, [] as RoadmapPhase[])
+const sessions = atom({ plugin: 'task-progress', key: 'sessions' } as const, [] as SessionRow[])
+const startedAt = atom({ plugin: 'task-progress', key: 'startedAt' } as const, 0)
+const tasks = atom({ plugin: 'task-progress', key: 'tasks' } as const, [] as Item[])
+const todos = atom({ plugin: 'task-progress', key: 'todos' } as const, [] as Item[])
+const resumeAtom = atom({ plugin: 'task-progress', key: 'resume' } as const, EMPTY_RESUME as Resume)
+const viewAtom = atom({ plugin: 'task-progress', key: 'planView' } as const, { view: 'todo', focus: null, pressedAt: 0 } as PlanView)
 
 let isSoundOn = true
 let isWaitSoundOn = false
-/** Status of each other session at the last poll; undefined until the first one, which raises no alert. */
-let previousStatus: Map<string, string> | undefined
+/** State of each other session at the last poll (busy, waiting, other); undefined until the first one, which raises no alert. */
+let previousState: Map<string, string> | undefined
 let customSound = ''
 let soundMs = DEFAULT_SOUND_SECONDS * 1000
 let hasChimed = false
@@ -58,31 +69,26 @@ let announced: Announced = NO_ANNOUNCED
 let projectCwd: string | undefined
 let roadmapSource = ''
 
-const todos = atom({ plugin: 'task-progress', key: 'todos' } as const, [] as Item[])
-const startedAt = atom({ plugin: 'task-progress', key: 'startedAt' } as const, 0)
-const finishedAt = atom({ plugin: 'task-progress', key: 'finishedAt' } as const, 0)
-const tasks = atom({ plugin: 'task-progress', key: 'tasks' } as const, [] as Item[])
-const idleCalls = atom({ plugin: 'task-progress', key: 'idleCalls' } as const, 0)
-const sessions = atom({ plugin: 'task-progress', key: 'sessions' } as const, [] as SessionRow[])
-const activity = atom({ plugin: 'task-progress', key: 'activity' } as const, EMPTY_ACTIVITY as Activity)
-const repos = atom({ plugin: 'task-progress', key: 'repos' } as const, [] as Repo[])
-const gauges = atom({ plugin: 'task-progress', key: 'gauges' } as const, null as GaugeState | null)
-const planAtom = atom({ plugin: 'task-progress', key: 'plan' } as const, null as PlanState | null)
-const roadmapAtom = atom({ plugin: 'task-progress', key: 'roadmap' } as const, [] as RoadmapPhase[])
-const viewAtom = atom({ plugin: 'task-progress', key: 'planView' } as const, { view: 'todo', focus: null, pressedAt: 0 } as PlanView)
-
 let isPolling = false
+/** The account directories whose sessions the pane shows, parsed from `accounts` at session start. */
+let accounts: readonly Account[] = []
+let accountsConfig = DEFAULT_ACCOUNTS
+const MINUTE_MS = 60_000
+/** How long this session stays idle before its resume card shows. */
+let resumeAfterMs = DEFAULT_RESUME_MINUTES * MINUTE_MS
+/** Whether the band drew the card at the last check: the tick redraws only when that flips. */
+let isCardShown = false
 
 /** One read of the other sessions; a failed read keeps the rows already shown, a poll still running is not doubled. */
 async function refreshSessions($: EngineInterface): Promise<void> {
   if (isPolling) return
   isPolling = true
   try {
-    if (await hasSessionIdChanged($)) await publishProgress($, [...(await read($, todos)), ...(await read($, tasks))])
-    const rows = await pollSessions($)
+    if (await hasSessionIdChanged($)) await publishNow($)
+    const rows = await pollSessions($, accounts)
     if (rows === undefined) return
-    const fresh = newlyWaiting(previousStatus, rows)
-    previousStatus = new Map(rows.map(r => [r.sessionId, r.status]))
+    const fresh = newlyWaiting(previousState, rows)
+    previousState = new Map(rows.map(r => [r.sessionId, r.state]))
     await update($, sessions, () => rows)
     if (fresh.length === 0) return
     try {
@@ -219,13 +225,6 @@ async function pollRepos($: EngineInterface): Promise<void> {
   }
 }
 
-/** The tracked plans with the todo list's completed `Task N` entries applied to the one touched last (before any merge, see applyDoneRecent). */
-async function appliedPlans($: EngineInterface): Promise<TrackedPlan[]> {
-  const items = [...(await read($, todos)), ...(await read($, tasks))]
-
-  return applyDoneRecent(plansOf(await read($, planAtom)), items.filter(i => i.status === 'completed').map(i => i.label))
-}
-
 /** One read of one tracked plan file; a failed read, a file too large, or one without tasks keeps that plan's last parse. */
 async function readOnePlan($: EngineInterface, path: string): Promise<void> {
   const text = await $.fs.read(path)
@@ -319,33 +318,6 @@ async function setPlan($: EngineInterface, args: string): Promise<string> {
   return `Following ${path}.`
 }
 
-/** The Plan and Roadmap buttons: the pane shows that view, or the todo list when it already does. */
-async function toggleView($: EngineInterface, target: 'plan' | 'roadmap'): Promise<void> {
-  try {
-    await update($, viewAtom, (v): PlanView => ({ ...v, view: v.view === target ? 'todo' : target }))
-  } catch {
-    // a button is a side effect: it must never throw into the pane
-  }
-}
-
-/** The ‹ › buttons: the focus moves one phase (inside the update, so quick presses add up), and the move is dated so it returns to the current phase later. */
-async function moveFocus($: EngineInterface, step: number): Promise<void> {
-  try {
-    const plan = mergePlans(await appliedPlans($))
-    if (plan === null) return
-    const now = await $.clock.now()
-    const count = plan.phases.length
-    const current = currentPhase(plan)
-    await update($, viewAtom, (v): PlanView => {
-      const from = shownFocus(v.focus, v.pressedAt, now, current, count)
-
-      return { ...v, focus: Math.min(count - 1, Math.max(0, from + step)), pressedAt: now }
-    })
-  } catch {
-    // a button is a side effect: it must never throw into the pane
-  }
-}
-
 /** A tool call touched `path`: when it names a plan file the session also follows it (unless the user pinned one) and reads it at once. */
 async function notePlan($: EngineInterface, tool: string, input: Record<string, unknown>): Promise<void> {
   try {
@@ -379,15 +351,54 @@ async function refreshStatus($: EngineInterface) {
     await update($, finishedAt, prev => (done === total ? prev || now : 0))
   }
   $.ui.status(total === 0 ? undefined : `tasks ${done}/${total} · ${percent}%`)
-  await publishProgress($, list)
+  await publishNow($)
   await announcePhases($)
+}
+
+/** Publishes the list and the resume fields together: the one way this session's record is written. */
+async function publishNow($: EngineInterface): Promise<void> {
+  await publishProgress($, [...(await read($, todos)), ...(await read($, tasks))], await read($, resumeAtom))
+}
+
+/** Changes the resume state and republishes; a failure is logged once and never reaches the turn. */
+async function setResume($: EngineInterface, change: (r: Resume) => Resume): Promise<void> {
+  try {
+    await update($, resumeAtom, change)
+    await publishNow($)
+  } catch (error) {
+    await logOnce($, 'could not update the resume card', error)
+  }
+}
+
+/** The card depends on the clock: redraw the band only when its visibility flips. */
+async function refreshBand($: EngineInterface): Promise<void> {
+  try {
+    const isShown = cardLines(await read($, resumeAtom), await $.clock.now(), Number.MAX_SAFE_INTEGER, resumeAfterMs).length > 0
+    if (isShown === isCardShown) return
+    isCardShown = isShown
+    await $.ui.invalidate('ui.render')
+  } catch (error) {
+    await logOnce($, 'could not refresh the band', error)
+  }
+}
+
+const notAsking = (r: Resume): Resume => ({ ...r, isAsking: false, askingTool: '', askingSince: 0 })
+
+/** The permission dialog of `tool` is closed once a call of that tool ends; a parallel call of another tool leaves it open. */
+async function clearAsk($: EngineInterface, tool: string): Promise<void> {
+  const r = await read($, resumeAtom)
+  if (r.isAsking && r.askingTool === tool) await setResume($, notAsking)
 }
 
 export const register: Register = (on, options) => {
   isSoundOn = options.isSoundOn !== false
+  accountsConfig = typeof options.accounts === 'string' ? options.accounts : DEFAULT_ACCOUNTS
+  const minutes = typeof options.resumeAfterMinutes === 'number' && Number.isFinite(options.resumeAfterMinutes) ? options.resumeAfterMinutes : DEFAULT_RESUME_MINUTES
+  resumeAfterMs = Math.min(MAX_RESUME_MINUTES, Math.max(MIN_RESUME_MINUTES, minutes)) * MINUTE_MS
+  isCardShown = false
   isWaitSoundOn = options.isWaitSoundOn === true
   isContextWarningOn = options.isContextWarningOn !== false
-  previousStatus = undefined
+  previousState = undefined
   isPolling = false
   isContextArmed = true
   announcedLimits = new Map()
@@ -426,11 +437,17 @@ export const register: Register = (on, options) => {
       description: 'Follow a Markdown plan file in the pane: /task-progress-plan <absolute path> | off',
     })
     await update($, activity, () => EMPTY_ACTIVITY)
-    await publishProgress($, [...(await read($, todos)), ...(await read($, tasks))])
+    await publishNow($)
+    const parsed = parseAccounts(accountsConfig, (await $.env.get('HOME')) ?? '')
+    accounts = parsed.accounts
+    if (parsed.skipped.length > 0) await logOnce($, 'accounts entries skipped', new Error(parsed.skipped.join(', ')))
     await refreshSessions($)
     await refreshGauges($)
     $.clock.every(POLL_MS, () => {
       void refreshSessions($)
+    })
+    $.clock.every(BAND_TICK_MS, () => {
+      void refreshBand($)
     })
     $.clock.every(USAGE_MS, () => {
       void refreshGauges($)
@@ -474,13 +491,57 @@ export const register: Register = (on, options) => {
     try {
       const ran = await next(e)
       await endCall($, e, id, isOk(ran))
+      await clearAsk($, e.tool)
 
       return e.agentId === undefined && isOk(ran) ? await remind($, ran, counted) : ran
     } catch (error) {
       await endCall($, e, id, false)
+      await clearAsk($, e.tool)
       throw error
     }
   })
+
+  // The ask is settled once the call is about to run: an approved tool that runs for minutes no longer reads as waiting.
+  on('tool.run', async ($, e, next) => {
+    try {
+      await clearAsk($, e.tool)
+    } catch {
+      // the run must never wait on the band
+    }
+
+    return next(e)
+  })
+
+  on('prompt.submit', async ($, e, next) => {
+    if (e.command === undefined) {
+      await setResume($, r => ({ ...notAsking(r), lastPrompt: firstLine(e.text), reply: '', asks: false, lastTurnAt: 0 }))
+    }
+
+    return next(e)
+  }).catch((_$, e, next) => next(e))
+
+  on('turn.complete', async ($, e, next) => {
+    if (e.agentId === undefined) {
+      const now = await $.clock.now()
+      await setResume($, r => ({ ...notAsking(r), reply: firstSentence(e.answer), asks: endsWithQuestion(e.answer), lastTurnAt: now }))
+    }
+
+    return next(e)
+  }).catch((_$, e, next) => next(e))
+
+  on('session.stop', async ($, e, next) => {
+    const now = await $.clock.now()
+    await setResume($, r => ({ ...notAsking(r), lastTurnAt: r.lastPrompt === '' ? r.lastTurnAt : now }))
+
+    return next(e)
+  }).catch((_$, e, next) => next(e))
+
+  on('classic.PermissionRequest', async ($, e, next) => {
+    const now = await $.clock.now()
+    await setResume($, r => ({ ...r, isAsking: true, askingTool: e.tool_name, askingSince: now }))
+
+    return next(e)
+  }).catch((_$, e, next) => next(e))
 
   on('command.run', { command: 'task-progress-tell' }, async ($, e) => {
     const tell = parseTell(e.args)
@@ -505,6 +566,8 @@ export const register: Register = (on, options) => {
       return { deny: 'tasks must be an array of { subject, status: pending | in_progress | completed }' }
     }
     await update($, todos, () => items)
+    const said = (e as { next?: unknown }).next
+    await update($, resumeAtom, (r): Resume => ({ ...r, next: typeof said === 'string' ? firstLine(said) : '' }))
     await refreshStatus($)
     const { done, total } = summarize(items)
 
@@ -579,189 +642,12 @@ export const register: Register = (on, options) => {
     return ran
   }).catch((_$, e, next) => next(e))
 
-  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const ui = $.ui.resolve(e)
-    const { Box, Button, Text } = ui
-    const items = [...(await read($, todos)), ...(await read($, tasks))]
-    const { done, total, percent } = summarize(items)
-    const now = await $.clock.now()
-    const started = await read($, startedAt)
-    const finished = await read($, finishedAt)
-    const elapsed = started === 0 ? 0 : (finished || now) - started
-    const timing = timingText(elapsed, done, total, finished !== 0)
-    const idle = await read($, idleCalls)
-    const isStale = idle >= STALE_CALLS && items.some(i => i.status === 'in_progress')
-    const { shown, more } = visibleRows(await read($, sessions))
-    const blockRows = shown.length + (more > 0 ? 1 : 0)
+  on('ui.render', { component: 'Pane', requestId: PANE }, ($, e) => renderPane($, e))
 
-    const doing = describeDoing(await read($, activity), now)
-    const shownRepos = visibleRepos(await read($, repos))
-    const gaugeState = await read($, gauges)
-    const applied = await appliedPlans($)
-    const plan = mergePlans(applied)
-    const view = await read($, viewAtom)
-    const isPlanView = plan !== null && view.view === 'plan'
-    const planTasks = plan === null ? 0 : plan.phases.reduce((sum, p) => sum + p.tasks.length, 0)
-    const planDone = plan === null ? 0 : plan.phases.reduce((sum, p) => sum + phaseDoneCount(p), 0)
-    const planPercent = planTasks === 0 ? 0 : Math.round((planDone / planTasks) * 100)
-    const roadmap = roadmapPhasesOf(await read($, roadmapAtom))
-    const roadmapCount = roadmap.length === 0 ? 0 : 1
-    const isRoadmapView = roadmapCount === 1 && view.view === 'roadmap'
-    const roadmapPercent = roadmapCount === 0 ? 0 : Math.round((roadmap.filter(p => p.status === 'done').length / roadmap.length) * 100)
-    const toggleCount = plan !== null || roadmapCount === 1 ? 1 : 0
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    if (e.props.hasSurvey) return next(e)
+    const band = await renderBand($, e, resumeAfterMs)
 
-    const available = Math.max(1, (e.props.bodyColumns ?? DEFAULT_COLUMNS + 2 * CARD_PADDING) - 2 * CARD_PADDING)
-    const inner = Math.min(MAX_SCENE_COLUMNS, available)
-    const gaugeSegments = gaugeState === null ? undefined : formatGauges(gaugeState.readings, now, inner)
-    const bodyRows = e.props.scroll?.bodyRows ?? e.viewport?.rows ?? DEFAULT_BODY_ROWS
-    const Raster = e.surface === 'terminal' && 'Raster' in ui ? ui.Raster : undefined
-    const layout = Raster === undefined ? undefined : sceneLayout(available, bodyRows)
-    const scene =
-      Raster === undefined || layout === undefined ? null : (
-        <Raster
-          key="scene"
-          columns={layout.columns}
-          rows={layout.rows}
-          cells={sceneCells(layout.columns, layout.firstRow, layout.rows, litWindows(done, total, WINDOWS.length))}
-        />
-      )
-
-    const sessions_ = sessionBlock(ui, shown, more, now, inner)
-    const wanted = present(stripLines(ui, gaugeSegments, doing, shownRepos, inner))
-    const strip = wanted.slice(0, stripRoom(bodyRows, layout?.rows ?? 0, blockRows + toggleCount + roadmapCount, wanted.length))
-    const stripBlock = <Box flexDirection="column">{strip}</Box>
-    const room = Math.max(1, bodyRows - CHROME_ROWS - (layout?.rows ?? 0) - blockRows - strip.length - toggleCount - roadmapCount)
-    const shownItems = [
-      ...items.filter(i => i.status === 'in_progress'),
-      ...items.filter(i => i.status !== 'in_progress'),
-    ].slice(0, room)
-    const barPercent = isRoadmapView ? roadmapPercent : isPlanView ? planPercent : percent
-    const { filled, rest } = barParts(barPercent, inner)
-    const barAccent = barPercent === 100 ? COLORS.success : COLORS.accent
-    const accent = percent === 100 ? COLORS.success : COLORS.accent
-    const height = e.viewport?.rows === undefined ? undefined : Math.max(1, e.viewport.rows - 1)
-
-    const drawLine = (line: PlanLine) => (
-      <Text bold={line.isBold} color={toneColor(line.tone)}>
-        {line.text}
-      </Text>
-    )
-    const roadmapShown = roadmapCount === 0 ? undefined : roadmapLine(roadmap, inner)
-    const roadmapRow = roadmapShown === undefined ? null : <Text color={roadmapShown.isDone ? COLORS.success : COLORS.accent}>{roadmapShown.text}</Text>
-    const toggleRow =
-      toggleCount === 0 ? null : (
-        <Box>
-          {plan !== null && <Button key="plan-toggle" label={isPlanView ? 'Todo' : 'Plan'} onPress={() => toggleView($, 'plan')} />}
-          {plan !== null && roadmapCount === 1 && <Text> </Text>}
-          {roadmapCount === 1 && <Button key="roadmap-toggle" label={isRoadmapView ? 'Todo' : 'Roadmap'} onPress={() => toggleView($, 'roadmap')} />}
-        </Box>
-      )
-    // drawn besides the rows: padding (2) + bar (1) + roadmap line (1) + buttons (1) + scene + strip + sessions
-    const roadmapBlock = !isRoadmapView ? null : (
-      <Box flexDirection="column">
-        {stripBlock}
-        {sessions_}
-        {roadmapRows(roadmap, roadmapProgress(roadmap, applied), Math.max(1, bodyRows - 5 - (layout?.rows ?? 0) - blockRows - strip.length), inner).map(drawLine)}
-      </Box>
-    )
-    const current = plan === null ? 0 : currentPhase(plan)
-    const focus = plan === null ? 0 : shownFocus(view.focus, view.pressedAt, now, current, plan.phases.length)
-    // drawn: padding (2) + bar (1) + toggle row (1) + scene + sessions + strip; the header and the focus header are taken from this room
-    const planRoom = Math.max(1, bodyRows - 4 - (layout?.rows ?? 0) - blockRows - strip.length - roadmapCount)
-    const listRows = plan === null ? 0 : Math.max(1, Math.min(MAX_LIST_ROWS, plan.phases.length, planRoom - 5))
-    const headerPrefix = `${planPercent}%  ${planDone}/${planTasks} · `
-    // one phase named like the plan: the header and the phase row show the name already
-    const isTitlePhase = plan !== null && plan.phases.length === 1 && plan.phases[0]?.name === plan.title
-    const planBlock =
-      plan === null ? null : (
-        <Box flexDirection="column">
-          <Text>
-            <Text bold color={barAccent}>
-              {planPercent}%
-            </Text>
-            <Text color={COLORS.muted}>
-              {'  '}
-              {planDone}/{planTasks} · {truncate(plan.title, Math.max(1, inner - headerPrefix.length))}
-            </Text>
-          </Text>
-          {stripBlock}
-          {sessions_}
-          {phaseLines(plan, focus, current, listRows, inner).map(drawLine)}
-          <Box>
-            <Text color={COLORS.accent}>
-              {phaseNumber(focus)}
-              {isTitlePhase ? '' : ` ${truncate(plan.phases[focus]?.name ?? '', Math.max(1, inner - phaseNumber(focus).length - FOCUS_ROW_FIXED))}`}{' '}
-            </Text>
-            <Button key="plan-prev" label="‹" onPress={() => moveFocus($, -1)} />
-            <Text> </Text>
-            <Button key="plan-next" label="›" onPress={() => moveFocus($, 1)} />
-          </Box>
-          {taskLines(plan, focus, Math.max(1, planRoom - 2 - listRows), inner).map(drawLine)}
-        </Box>
-      )
-
-    return (
-      <Box
-        flexDirection="column"
-        paddingX={CARD_PADDING}
-        paddingY={CARD_PADDING}
-        backgroundColor={COLORS.card}
-        height={height}
-      >
-        {scene}
-        <Text>
-          <Text color={barAccent}>{filled}</Text>
-          <Text color={COLORS.track}>{rest}</Text>
-        </Text>
-        {roadmapRow}
-        {toggleRow}
-        {isRoadmapView ? roadmapBlock : isPlanView ? planBlock : total === 0 ? (
-          <Box flexDirection="column">
-            <Text color={COLORS.muted}>No tasks yet. They appear when Claude plans work.</Text>
-            {stripBlock}
-            {sessions_}
-          </Box>
-        ) : (
-          <Box flexDirection="column">
-            <Text>
-              <Text bold color={accent}>
-                {percent}%
-              </Text>
-              <Text color={COLORS.muted}>
-                {'  '}
-                {done}/{total} tasks
-              </Text>
-            </Text>
-            {timing !== '' && <Text color={COLORS.muted}>{timing}</Text>}
-            {isStale && <Text color={COLORS.warn}>⚠ no update for {idle} tool calls</Text>}
-            {stripBlock}
-            {sessions_}
-            <Text> </Text>
-            {shownItems.map(i => (
-              <Text>
-                <Text color={i.status === 'completed' ? COLORS.success : COLORS.muted}>
-                  {mark(i.status)}{' '}
-                </Text>
-                <Text
-                  bold={i.status === 'in_progress'}
-                  color={
-                    i.status === 'in_progress'
-                      ? COLORS.active
-                      : i.status === 'completed'
-                        ? COLORS.doneText
-                        : COLORS.text
-                  }
-                >
-                  {truncate(i.label, inner - 2)}
-                </Text>
-              </Text>
-            ))}
-            {items.length > shownItems.length && (
-              <Text color={COLORS.muted}>… +{items.length - shownItems.length} more</Text>
-            )}
-          </Box>
-        )}
-      </Box>
-    )
-  })
+    return band === undefined ? next(e) : band
+  }).catch((_$, e, next) => next(e))
 }

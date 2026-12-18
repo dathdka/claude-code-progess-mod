@@ -617,12 +617,12 @@ test('no record is removed from a capped or partly unreadable registry', async (
   on('ui.status', () => ({ value: undefined }))
   on('ui.log', () => ({ value: undefined }))
   const capped = mockDisk(on)
-  for (let i = 0; i < 13; i += 1) capped.put(`${ROOT}/sessions/${i}.json`, registryFile({ pid: 100 + i, sessionId: `s-${i}`, name: `sess${i}` }))
-  capped.put(`${ROOT}/task-progress/s-12.json`, recordFile({ sessionId: 's-12' }), NOW - 2 * DAY)
+  for (let i = 0; i < 31; i += 1) capped.put(`${ROOT}/sessions/${i}.json`, registryFile({ pid: 100 + i, sessionId: `s-${i}`, name: `sess${i}` }))
+  capped.put(`${ROOT}/task-progress/s-30.json`, recordFile({ sessionId: 's-30' }), NOW - 2 * DAY)
   await boot($)
   const ui = await mountOverview($)
   await clock.settle()
-  expect(await ui.find({ type: 'Text', text: /\+7 more/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /\+25 more/ })).toBeDefined()
   expect(capped.removed).toEqual([])
   await ui.unmount()
 })
@@ -670,21 +670,24 @@ test('without a progress directory the sessions still show, with state only', as
   await ui.unmount()
 })
 
-test('only 12 sessions are read and 5 shown, the rest are counted', async ($, on) => {
+test('only 30 sessions are read and 5 shown, the rest are counted', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
   on('ui.status', () => ({ value: undefined }))
   const disk = mockDisk(on)
-  for (let i = 0; i < 15; i += 1) disk.put(`${ROOT}/sessions/${i}.json`, registryFile({ pid: 100 + i, sessionId: `s-${i}`, name: `sess${i}` }))
+  for (let i = 0; i < 33; i += 1) disk.put(`${ROOT}/sessions/${i}.json`, registryFile({ pid: 100 + i, sessionId: `s-${i}`, name: `sess${i}` }))
   await boot($)
   const ui = await mountOverview($)
   await clock.settle()
 
-  expect(await ui.find({ type: 'Text', text: /\+7 more/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /\+25 more/ })).toBeDefined()
   await ui.unmount()
 })
 
-const setStatus = (disk: Disk, name: string, status: string): void =>
+/** The session `a-2` with an unfinished list, so an idle status means it waits for the user. */
+const setStatus = (disk: Disk, name: string, status: string): void => {
   disk.put(`${ROOT}/sessions/2.json`, registryFile({ pid: 2, sessionId: 'a-2', name, status, statusUpdatedAt: NOW }))
+  disk.put(`${ROOT}/task-progress/a-2.json`, recordFile({ sessionId: 'a-2' }))
+}
 
 test('a session that goes from busy to idle raises one toast, the first poll none', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
@@ -2297,5 +2300,274 @@ test('a short pane in the roadmap view still shows the current phase', async ($,
   const ui = await mountPlanPane($, 8)
   await ui.press({ key: 'roadmap-toggle' })
   expect(await ui.find({ type: 'Text', text: /^▶ P2a/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('the pane shows the sessions of the second account and of an unlisted own directory', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  on('ui.status', () => ({ value: undefined }))
+  const disk = mockDisk(on, { HOME, CLAUDE_CONFIG_DIR: '/cfg' })
+  disk.put('/cfg/sessions/1.json', registryFile({ pid: 1, sessionId: SELF, name: 'me' }))
+  disk.put('/cfg/sessions/4.json', registryFile({ pid: 4, sessionId: 'c-4', name: 'gamma', status: 'busy' }))
+  disk.put(`${HOME}/.claude-b/sessions/5.json`, registryFile({ pid: 5, sessionId: 'd-5', name: 'delta', status: 'idle', statusUpdatedAt: NOW - 2 * MIN }))
+  await boot($)
+  const ui = await mountOverview($)
+  await clock.settle()
+
+  expect(await ui.find({ type: 'Text', text: /gamma/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /B·delta/ })).toBeDefined()
+  await ui.unmount()
+})
+
+const readOwn = (disk: Disk) => JSON.parse(disk.files.get(OWN_FILE) ?? '{}')
+
+/** The engine's own answers to the turn events, beneath the plugin. */
+function answerTurns(on: On): void {
+  on('prompt.submit', (_$, e) => ({ text: e.text }))
+  on('turn.complete', (_$, e) => ({ text: e.answer }))
+  on('classic.PermissionRequest', () => ({}))
+  on('session.stop', (_$, e) => ({ isTurnRunning: e.isTurnRunning }))
+}
+
+test('a prompt, then the turn end, publish the resume fields', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  on('ui.status', () => ({ value: undefined }))
+  const disk = mockDisk(on)
+  answerTurns(on)
+  await boot($)
+
+  await $.prompt.submit({ text: 'kiểm lại MR !42\nchi tiết…' } as never)
+  expect(readOwn(disk).lastPrompt).toBe('kiểm lại MR !42')
+  expect(readOwn(disk).lastTurnAt).toBeUndefined()
+
+  await $.turn.complete({ answer: 'Đã sửa token-first. Còn chờ lead.', durationMs: 1, isAborted: false, turnId: 't', reason: 'answer' } as never)
+  expect(readOwn(disk).reply).toBe('Đã sửa token-first.')
+  expect(readOwn(disk).lastTurnAt).toBe(NOW)
+  expect(readOwn(disk).asks).toBeUndefined()
+
+  await $.turn.complete({ answer: 'Xong.\n\nChọn A hay B?', durationMs: 1, isAborted: false, turnId: 't2', reason: 'answer' } as never)
+  expect(readOwn(disk).asks).toBe(true)
+  await $.prompt.submit({ text: 'A' } as never)
+  expect(readOwn(disk).asks).toBeUndefined()
+})
+
+test('another tool ending in parallel does not clear the open permission ask', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  on('ui.status', () => ({ value: undefined }))
+  const disk = mockDisk(on)
+  answerTurns(on)
+  on('tool.call', { tool: 'Read' }, () => ({ result: 'file' }))
+  await $.classic.PermissionRequest({ tool_name: 'Bash', tool_input: { command: 'ls' } } as never)
+  await $.tool.call({ tool: 'Read', file_path: '/x' } as never)
+  expect(readOwn(disk).waiting).toBe('permission')
+})
+
+test('a subagent turn end changes nothing', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  on('ui.status', () => ({ value: undefined }))
+  const disk = mockDisk(on)
+  answerTurns(on)
+  await boot($)
+  await $.turn.complete({ answer: 'sub', durationMs: 1, isAborted: false, turnId: 't', reason: 'answer', agentId: 'a1' } as never)
+  expect(readOwn(disk).reply).toBeUndefined()
+})
+
+test('the progress tool next argument is published and replaced on each call', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  on('ui.status', () => ({ value: undefined }))
+  const disk = mockDisk(on)
+  answerTurns(on)
+  await $.tool.call({ tool: PROGRESS, tasks: [{ subject: 'x', status: 'in_progress' }], next: 'chờ lead duyệt' } as never)
+  expect(readOwn(disk).next).toBe('chờ lead duyệt')
+  await $.tool.call({ tool: PROGRESS, tasks: [{ subject: 'x', status: 'completed' }] } as never)
+  expect(readOwn(disk).next).toBeUndefined()
+})
+
+for (const ending of ['allowed', 'denied', 'thrown'] as const) {
+  test(`a permission ask is published and cleared when the call ends (${ending})`, async ($, on) => {
+    mock.clock(on, { now: NOW })
+    on('ui.status', () => ({ value: undefined }))
+    const disk = mockDisk(on)
+    answerTurns(on)
+    let hasAsked = false
+    on('tool.call', { tool: 'Bash' }, async () => {
+      // the dialog shows while the call is held
+      await $.classic.PermissionRequest({ tool_name: 'Bash', tool_input: { command: 'ls' } } as never)
+      expect(readOwn(disk).waiting).toBe('permission')
+      expect(readOwn(disk).waitingSince).toBe(NOW)
+      hasAsked = true
+      if (ending === 'thrown') throw new Error('boom')
+
+      return ending === 'denied' ? { deny: 'denied' } : { result: 'ok' }
+    })
+    await $.tool.call({ tool: 'Bash', command: 'ls' } as never).catch(() => undefined)
+    expect(hasAsked).toBe(true)
+    expect(readOwn(disk).waiting).toBeUndefined()
+  })
+}
+
+test('the person\'s Stop and a new prompt clear a pending ask', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  on('ui.status', () => ({ value: undefined }))
+  const disk = mockDisk(on)
+  answerTurns(on)
+  await boot($)
+  await $.classic.PermissionRequest({ tool_name: 'Bash', tool_input: {} } as never)
+  await $.session.stop({ isTurnRunning: true, source: 'user' } as never)
+  expect(readOwn(disk).waiting).toBeUndefined()
+  await $.classic.PermissionRequest({ tool_name: 'Bash', tool_input: {} } as never)
+  await $.prompt.submit({ text: 'tiếp' } as never)
+  expect(readOwn(disk).waiting).toBeUndefined()
+})
+
+const mountBand = ($: Engine, bodyColumns = 100, hasSurvey = false) =>
+  $.ui.mount({
+    plugin: 'task-progress',
+    surface: 'terminal',
+    component: 'AbovePrompt',
+    props: { hasSurvey, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns } as never,
+  })
+
+test('the band lists the other account\'s waiting session and no card while active', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  on('ui.status', () => ({ value: undefined }))
+  const disk = mockDisk(on)
+  disk.put(`${ROOT}/sessions/1.json`, registryFile({ pid: 1, sessionId: SELF, name: 'me' }))
+  disk.put(`${HOME}/.claude-b/sessions/5.json`, registryFile({ pid: 5, sessionId: 'd-5', name: 'delta', status: 'busy' }))
+  disk.put(`${HOME}/.claude-b/task-progress/d-5.json`, recordFile({ sessionId: 'd-5', waiting: 'permission', waitingSince: NOW - 3 * MIN }))
+  await boot($)
+  const ui = await mountBand($)
+  await clock.settle()
+
+  expect(await ui.find({ type: 'Text', text: /◆ chờ bạn: B·delta \(quyền, 3m\)/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Bạn hỏi/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('the card appears after five idle minutes and goes on the next prompt', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  on('ui.status', () => ({ value: undefined }))
+  mockDisk(on)
+  answerTurns(on)
+  await boot($)
+  await $.prompt.submit({ text: 'kiểm lại MR' } as never)
+  await $.turn.complete({ answer: 'Đã sửa.', durationMs: 1, isAborted: false, turnId: 't', reason: 'answer' } as never)
+  const ui = await mountBand($)
+
+  await clock.advance(4 * MIN)
+  expect(await ui.find({ type: 'Text', text: /Bạn hỏi/ })).toBeUndefined()
+  await clock.advance(1 * MIN + 30_000)
+  expect(await ui.find({ type: 'Text', text: /Bạn hỏi: "kiểm lại MR"/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Claude: "Đã sửa\."/ })).toBeDefined()
+
+  await $.prompt.submit({ text: 'tiếp' } as never)
+  expect(await ui.find({ type: 'Text', text: /Bạn hỏi/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a survey, or nothing to show, leaves the band to the engine', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  on('ui.status', () => ({ value: undefined }))
+  mockDisk(on)
+  await boot($)
+  const ui = await mountBand($, 100, true)
+  await clock.settle()
+  expect(await ui.find({ type: 'Text', text: /chờ bạn|Bạn hỏi/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a 30-column band shows one card line cut to the width', { options: { resumeAfterMinutes: 1 } }, async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  on('ui.status', () => ({ value: undefined }))
+  mockDisk(on)
+  answerTurns(on)
+  await boot($)
+  await $.prompt.submit({ text: 'p'.repeat(80) } as never)
+  await $.turn.complete({ answer: 'Đã sửa.', durationMs: 1, isAborted: false, turnId: 't', reason: 'answer' } as never)
+  const ui = await mountBand($, 30)
+  await clock.advance(2 * MIN)
+  expect(await ui.find({ type: 'Text', text: /Claude:/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /^↩ Bạn hỏi: "p+…$/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a permission dialog in another session toasts once, not every poll', { options: { isWaitSoundOn: true } }, async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  on('ui.status', () => ({ value: undefined }))
+  const toasts: string[] = []
+  on('ui.toast', (_$, e) => {
+    toasts.push(e.text)
+
+    return { value: undefined }
+  })
+  const disk = mockDisk(on)
+  disk.put(`${ROOT}/sessions/2.json`, registryFile({ pid: 2, sessionId: 'a-2', name: 'alpha', status: 'busy', statusUpdatedAt: NOW }))
+  disk.put(`${ROOT}/task-progress/a-2.json`, recordFile({ sessionId: 'a-2' }))
+  await boot($)
+  await clock.settle()
+  disk.put(`${ROOT}/task-progress/a-2.json`, recordFile({ sessionId: 'a-2', waiting: 'permission', waitingSince: NOW }))
+  await clock.advance(POLL_MS)
+  await clock.advance(POLL_MS)
+  await clock.advance(POLL_MS)
+  await clock.settle()
+
+  expect(toasts.length).toBe(1)
+  expect(disk.played.length).toBe(1)
+})
+
+test('an approved call clears the ask when it starts to run, not when it ends', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  on('ui.status', () => ({ value: undefined }))
+  const disk = mockDisk(on)
+  answerTurns(on)
+  let waitingWhileRunning: unknown = 'not run'
+  on('tool.run', { tool: 'Bash' }, () => {
+    waitingWhileRunning = readOwn(disk).waiting
+
+    return { result: 'ok' }
+  })
+  await $.classic.PermissionRequest({ tool_name: 'Bash', tool_input: { command: 'make' } } as never)
+  await $.tool.run({ tool: 'Bash', command: 'make' } as never)
+
+  expect(waitingWhileRunning).toBeUndefined()
+})
+
+test('the card stays hidden while a turn runs, even one started without a prompt', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  on('ui.status', () => ({ value: undefined }))
+  mockDisk(on)
+  answerTurns(on)
+  await boot($)
+  await $.prompt.submit({ text: 'kiểm lại MR' } as never)
+  await $.turn.complete({ answer: 'Đã sửa.', durationMs: 1, isAborted: false, turnId: 't', reason: 'answer' } as never)
+  await clock.advance(6 * MIN)
+  const ui = await $.ui.mount({
+    plugin: 'task-progress',
+    surface: 'terminal',
+    component: 'AbovePrompt',
+    props: { hasSurvey: false, isCollapsed: false, isWorking: true, maxRows: 10, bodyColumns: 100 } as never,
+  })
+  await clock.settle()
+
+  expect(await ui.find({ type: 'Text', text: /Bạn hỏi/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('every band line is cut at the edge rather than wrapped (wide characters)', { options: { resumeAfterMinutes: 1 } }, async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  on('ui.status', () => ({ value: undefined }))
+  const disk = mockDisk(on)
+  answerTurns(on)
+  disk.put(`${ROOT}/sessions/2.json`, registryFile({ pid: 2, sessionId: 'a-2', name: '日本語のセッション名🙂', status: 'busy' }))
+  disk.put(`${ROOT}/task-progress/a-2.json`, recordFile({ sessionId: 'a-2', waiting: 'permission', waitingSince: NOW }))
+  await boot($)
+  await $.prompt.submit({ text: '絵文字🙂'.repeat(10) } as never)
+  await $.turn.complete({ answer: 'Đã sửa.', durationMs: 1, isAborted: false, turnId: 't', reason: 'answer' } as never)
+  const ui = await mountBand($, 40)
+  await clock.advance(2 * MIN)
+
+  const lines = await ui.findAll({ type: 'Text' })
+  expect(lines.length).toBe(2)
+  expect(lines.every(line => line.props.wrap === 'truncate-end')).toBe(true)
   await ui.unmount()
 })

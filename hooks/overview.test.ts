@@ -36,6 +36,9 @@ const row = (over: Partial<SessionRow>): SessionRow => ({
   done: 1,
   total: 3,
   current: 'doing it',
+  account: '',
+  waitKind: '',
+  waitSince: 0,
   ...over,
 })
 
@@ -56,7 +59,7 @@ test('the own session and sessions that are not interactive are left out', () =>
 })
 
 test('idle means waiting for you, busy is busy, any other word is other', () => {
-  const rows = buildRows('me', [entry({ sessionId: 'i', status: 'idle' }), entry({ sessionId: 'b', status: 'busy' }), entry({ sessionId: 'x', status: 'dreaming' })], [])
+  const rows = buildRows('me', [entry({ sessionId: 'i', status: 'idle' }), entry({ sessionId: 'b', status: 'busy' }), entry({ sessionId: 'x', status: 'dreaming' })], [record({ sessionId: 'i' })])
   const states = Object.fromEntries(rows.map(r => [r.sessionId, r.state]))
   expect(states).toEqual({ i: 'waiting', b: 'busy', x: 'other' })
 })
@@ -65,7 +68,7 @@ test('an idle session whose tasks are all done is quiet, not waiting', () => {
   const [one] = buildRows('me', [entry({ status: 'idle' })], [record({ done: 3, total: 3 })])
   expect(one?.state).toBe('other')
   const [empty] = buildRows('me', [entry({ status: 'idle' })], [record({ done: 0, total: 0 })])
-  expect(empty?.state).toBe('waiting')
+  expect(empty?.state).toBe('other')
 })
 
 test('waiting sessions come first, longest wait first, then busy newest first, then the rest by name', () => {
@@ -79,7 +82,7 @@ test('waiting sessions come first, longest wait first, then busy newest first, t
       entry({ sessionId: 'w1', status: 'idle', statusSince: 100 }),
       entry({ sessionId: 'o1', status: 'zzz', name: 'beta' }),
     ],
-    [],
+    [record({ sessionId: 'w1' }), record({ sessionId: 'w2' })],
   )
   expect(rows.map(r => r.sessionId)).toEqual(['w1', 'w2', 'b2', 'b1', 'o1', 'o2'])
 })
@@ -99,7 +102,7 @@ test('at most five rows are shown and the rest are counted', () => {
 })
 
 test('a waiting row says how long, a busy row says what it does', () => {
-  const waiting = describeRow(row({ state: 'waiting', status: 'idle', statusSince: 10 * MIN }), 14 * MIN)
+  const waiting = describeRow(row({ state: 'waiting', status: 'idle', statusSince: 10 * MIN, waitKind: 'answer', waitSince: 10 * MIN }), 14 * MIN)
   expect(waiting).toEqual({ mark: '◆', name: 'alpha', progress: '▰▰▱▱▱▱ 1/3', detail: 'chờ bạn 4m' })
   const busy = describeRow(row({}), 0)
   expect(busy.mark).toBe('▶')
@@ -165,4 +168,40 @@ test('two sessions with the same name are told apart by their id prefix', () => 
   expect(resolveTarget(rows, 'docs')).toEqual({ error: '"docs" matches: docs (aaaa1111), docs (bbbb2222)' })
   expect(resolveTarget(rows, 'aaaa')).toEqual({ row: rows[0] })
   expect(resolveTarget(rows, 'bbbb2222')).toEqual({ row: rows[1] })
+})
+
+test('a permission ask overrides a busy registry status and sorts by when it began', () => {
+  const rows = buildRows('me', [
+    entry({ sessionId: 'p', name: 'perm', status: 'busy', account: 'B' }),
+    entry({ sessionId: 'i', name: 'idle', status: 'idle', statusSince: 50 }),
+  ], [record({ sessionId: 'p', waiting: 'permission', waitingSince: 10 }), record({ sessionId: 'i', done: 1, total: 3 })])
+  expect(rows.map(r => [r.name, r.state, r.waitKind, r.waitSince, r.account])).toEqual([
+    ['perm', 'waiting', 'permission', 10, 'B'],
+    ['idle', 'waiting', 'answer', 50, ''],
+  ])
+})
+
+test('an idle session waits only for a question or unfinished tasks', () => {
+  const states = buildRows('me', [
+    entry({ sessionId: 'd', name: 'done', status: 'idle' }),
+    entry({ sessionId: 'q', name: 'question', status: 'idle' }),
+    entry({ sessionId: 'n', name: 'nolist', status: 'idle' }),
+    entry({ sessionId: 'x', name: 'nomod', status: 'idle' }),
+  ], [
+    record({ sessionId: 'd', done: 3, total: 3 }),
+    record({ sessionId: 'q', done: 3, total: 3, asks: true }),
+    record({ sessionId: 'n', done: 0, total: 0 }),
+  ]).map(r => [r.name, r.state, r.waitKind])
+  expect(states).toEqual([
+    ['question', 'waiting', 'answer'],
+    ['done', 'other', ''],
+    ['nolist', 'other', ''],
+    ['nomod', 'other', ''],
+  ])
+})
+
+test('a row shows its account label and says chờ duyệt for a permission ask', () => {
+  const text = describeRow(row({ name: 'alpha', account: 'B', state: 'waiting', waitKind: 'permission', waitSince: 0, statusSince: 0 }), 0)
+  expect(text.name).toBe('B·alpha')
+  expect(text.detail).toBe('chờ duyệt')
 })

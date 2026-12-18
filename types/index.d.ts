@@ -17,6 +17,12 @@ export type SessionRow = {
   done: number
   total: number
   current: string
+  /** The account label (`A`, `B`, …), empty when the directory has none. */
+  account: string
+  /** Why a waiting row waits: a permission dialog, or an idle session with work left. Empty when not waiting. */
+  waitKind: 'permission' | 'answer' | ''
+  /** Since when it waits, ms since epoch; 0 when unknown or not waiting. */
+  waitSince: number
 }
 
 /** One quota window as the session usage reports it. */
@@ -56,8 +62,11 @@ export type RoadmapStatus = 'done' | 'active' | 'pending'
 /** `goal` is the row's goal cell ('' without one); `plans` the file names of the .md files the row links to. */
 export type RoadmapPhase = { name: string; status: RoadmapStatus; goal: string; plans: string[] }
 
+/** What this session publishes so another tab (or this one, after a while) can resume it: `asks` = the last answer ends with a question; `askingTool` = the tool whose permission dialog is open. */
+export type Resume = { lastPrompt: string; reply: string; next: string; asks: boolean; isAsking: boolean; askingTool: string; askingSince: number; lastTurnAt: number }
+
 declare module 'claude-code' {
   interface PluginState {
-    'task-progress': { todos: Item[]; tasks: Item[]; startedAt: number; finishedAt: number; idleCalls: number; sessions: SessionRow[]; gauges: GaugeState | null; activity: Activity; repos: Repo[]; plan: PlanState | null; planView: PlanView; roadmap: RoadmapPhase[] }
+    'task-progress': { todos: Item[]; tasks: Item[]; startedAt: number; finishedAt: number; idleCalls: number; sessions: SessionRow[]; gauges: GaugeState | null; activity: Activity; repos: Repo[]; plan: PlanState | null; planView: PlanView; roadmap: RoadmapPhase[]; resume: Resume }
   }
 }

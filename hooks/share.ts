@@ -1,8 +1,11 @@
-import type { Item } from '../types'
+import type { Item, Resume } from '../types'
 import { truncate } from './style'
 
 export const RECORD_VERSION = 1
 export const CURRENT_MAX = 60
+/** The longest prompt, reply or next step a record carries. */
+export const TEXT_MAX = 80
+export const EMPTY_RESUME: Resume = { lastPrompt: '', reply: '', next: '', asks: false, isAsking: false, askingTool: '', askingSince: 0, lastTurnAt: 0 }
 
 /** What a session publishes about its own task list: one small JSON file per session. */
 export type ProgressRecord = {
@@ -12,6 +15,13 @@ export type ProgressRecord = {
   total: number
   current: string
   updatedAt: number
+  lastPrompt?: string
+  reply?: string
+  next?: string
+  asks?: true
+  waiting?: 'permission'
+  waitingSince?: number
+  lastTurnAt?: number
 }
 
 /** The facts the pane uses from Claude Code's own `~/.claude/sessions/<pid>.json`. */
@@ -23,9 +33,23 @@ export type RegistryEntry = {
   status: string
   statusSince: number
   startedAt: number
+  /** The label of the account directory it was read from; set by the reader, not by `parseRegistry`. */
+  account?: string
 }
 
-export function progressRecord(sessionId: string, items: ReadonlyArray<Item>, now: number): ProgressRecord {
+/** The resume fields a record carries: only those set, so a session with none writes the v0.11.0 shape. */
+function resumeFields(r: Resume): Partial<ProgressRecord> {
+  return {
+    ...(r.lastPrompt === '' ? {} : { lastPrompt: truncate(r.lastPrompt, TEXT_MAX) }),
+    ...(r.reply === '' ? {} : { reply: truncate(r.reply, TEXT_MAX) }),
+    ...(r.next === '' ? {} : { next: truncate(r.next, TEXT_MAX) }),
+    ...(r.asks ? { asks: true as const } : {}),
+    ...(r.isAsking ? { waiting: 'permission' as const, waitingSince: r.askingSince } : {}),
+    ...(r.lastTurnAt === 0 ? {} : { lastTurnAt: r.lastTurnAt }),
+  }
+}
+
+export function progressRecord(sessionId: string, items: ReadonlyArray<Item>, now: number, resume: Resume = EMPTY_RESUME): ProgressRecord {
   const current = items.find(i => i.status === 'in_progress')?.label ?? ''
 
   return {
@@ -35,6 +59,7 @@ export function progressRecord(sessionId: string, items: ReadonlyArray<Item>, no
     total: items.length,
     current: truncate(current, CURRENT_MAX),
     updatedAt: now,
+    ...resumeFields(resume),
   }
 }
 
@@ -55,6 +80,26 @@ const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/g
 /** Text from another session's file is drawn in this pane: a newline or an escape in it must not split a row. */
 const plain = (value: string): string => value.replace(CONTROL_CHARS, ' ')
 
+const optionalText = (value: unknown): string | undefined =>
+  typeof value === 'string' && value !== '' ? truncate(plain(value), TEXT_MAX) : undefined
+
+/** Each resume field is checked alone: a bad one is left out, the record kept. */
+function parseResume(o: Record<string, unknown>): Partial<ProgressRecord> {
+  const lastPrompt = optionalText(o.lastPrompt)
+  const reply = optionalText(o.reply)
+  const next = optionalText(o.next)
+  const isAsking = o.waiting === 'permission' && isCount(o.waitingSince)
+
+  return {
+    ...(lastPrompt === undefined ? {} : { lastPrompt }),
+    ...(reply === undefined ? {} : { reply }),
+    ...(next === undefined ? {} : { next }),
+    ...(o.asks === true ? { asks: true as const } : {}),
+    ...(isAsking ? { waiting: 'permission' as const, waitingSince: o.waitingSince as number } : {}),
+    ...(isCount(o.lastTurnAt) ? { lastTurnAt: o.lastTurnAt } : {}),
+  }
+}
+
 /** A half-written or foreign file is not an error: it is simply not a record. */
 export function parseRecord(raw: string): ProgressRecord | undefined {
   const o = parseObject(raw)
@@ -63,7 +108,7 @@ export function parseRecord(raw: string): ProgressRecord | undefined {
   if (typeof sessionId !== 'string' || sessionId === '' || typeof current !== 'string') return undefined
   if (!isCount(done) || !isCount(total) || !isCount(updatedAt)) return undefined
 
-  return { v: RECORD_VERSION, sessionId, done, total, current: truncate(plain(current), CURRENT_MAX), updatedAt }
+  return { v: RECORD_VERSION, sessionId, done, total, current: truncate(plain(current), CURRENT_MAX), updatedAt, ...parseResume(o) }
 }
 
 export function parseRegistry(raw: string): RegistryEntry | undefined {

@@ -13,9 +13,11 @@ export type RowText = { mark: string; name: string; progress: string; detail: st
 
 const isFinished = (done: number, total: number): boolean => total > 0 && done >= total
 
-function stateOf(status: string, done: number, total: number): SessionState {
+/** A permission dialog always waits; an idle session waits only when its last answer asks a question or its list has work left. */
+function stateOf(status: string, done: number, total: number, isAsking: boolean, asks: boolean): SessionState {
+  if (isAsking) return 'waiting'
   if (status === 'busy') return 'busy'
-  if (status === 'idle') return isFinished(done, total) ? 'other' : 'waiting'
+  if (status === 'idle') return asks || (total > 0 && !isFinished(done, total)) ? 'waiting' : 'other'
 
   return 'other'
 }
@@ -24,7 +26,7 @@ const RANK: Readonly<Record<SessionState, number>> = { waiting: 0, busy: 1, othe
 
 function compare(a: SessionRow, b: SessionRow): number {
   if (a.state !== b.state) return RANK[a.state] - RANK[b.state]
-  if (a.state === 'waiting') return a.statusSince - b.statusSince
+  if (a.state === 'waiting') return a.waitSince - b.waitSince
   if (a.state === 'busy') return b.startedAt - a.startedAt
 
   return a.name.localeCompare(b.name)
@@ -40,18 +42,24 @@ export function buildRows(selfId: string, entries: readonly RegistryEntry[], rec
       const r = byId.get(e.sessionId)
       const done = r?.done ?? 0
       const total = r?.total ?? 0
+      const isAsking = r?.waiting === 'permission'
+      const state = stateOf(e.status, done, total, isAsking, r?.asks === true)
+      const isWaiting = state === 'waiting'
 
       return {
         sessionId: e.sessionId,
         name: e.name === '' ? e.sessionId.slice(0, ID_PREFIX) : e.name,
         status: e.status,
-        state: stateOf(e.status, done, total),
+        state,
         statusSince: e.statusSince,
         startedAt: e.startedAt,
         hasProgress: r !== undefined,
         done,
         total,
         current: r?.current ?? '',
+        account: e.account ?? '',
+        waitKind: isAsking ? ('permission' as const) : isWaiting ? ('answer' as const) : ('' as const),
+        waitSince: isAsking ? (r?.waitingSince ?? e.statusSince) : isWaiting ? e.statusSince : 0,
       }
     })
     .sort(compare)
@@ -68,8 +76,9 @@ function miniBar(done: number, total: number): string {
 }
 
 function detailOf(row: SessionRow, now: number): string {
-  const age = row.statusSince > 0 ? ` ${formatDuration(now - row.statusSince)}` : ''
-  if (row.state === 'waiting') return `chờ bạn${age}`
+  const since = row.state === 'waiting' ? row.waitSince : row.statusSince
+  const age = since > 0 ? ` ${formatDuration(now - since)}` : ''
+  if (row.state === 'waiting') return row.waitKind === 'permission' ? `chờ duyệt${age}` : `chờ bạn${age}`
   if (row.state === 'busy') return row.current === '' ? 'busy' : row.current
   if (row.status === 'idle') return 'xong'
 
@@ -79,10 +88,10 @@ function detailOf(row: SessionRow, now: number): string {
 export function describeRow(row: SessionRow, now: number): RowText {
   const progress = !row.hasProgress ? '' : row.total === 0 ? 'no tasks' : `${miniBar(row.done, row.total)} ${row.done}/${row.total}`
 
-  return { mark: MARKS[row.state], name: row.name, progress, detail: detailOf(row, now) }
+  return { mark: MARKS[row.state], name: row.account === '' ? row.name : `${row.account}·${row.name}`, progress, detail: detailOf(row, now) }
 }
 
-/** Sessions that were busy at the last poll and are idle now. The first poll (no `before`) is not news. */
+/** Sessions whose state was busy at the last poll and is waiting now (idle with work left, a question, or a permission dialog). The first poll (no `before`) is not news. */
 export function newlyWaiting(before: ReadonlyMap<string, string> | undefined, rows: readonly SessionRow[]): SessionRow[] {
   if (before === undefined) return []
 

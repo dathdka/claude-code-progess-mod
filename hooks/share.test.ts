@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { CURRENT_MAX, RECORD_VERSION, parseRecord, parseRegistry, progressRecord } from './share'
+import { CURRENT_MAX, EMPTY_RESUME, RECORD_VERSION, TEXT_MAX, parseRecord, parseRegistry, progressRecord } from './share'
 
 const ITEMS = [
   { id: '0', label: 'first', status: 'completed' },
@@ -88,4 +88,38 @@ test('control characters in text from another session never reach the pane', () 
   expect(entry?.status).not.toMatch(/[\u0000-\u001f\u007f-\u009f]/)
   const record = parseRecord(JSON.stringify({ v: 1, sessionId: 'z', done: 0, total: 1, current: 'x\ny', updatedAt: 1 }))
   expect(record?.current).toBe('x y')
+})
+
+const RESUME_ITEMS = [{ id: '0', label: 'a', status: 'in_progress' as const }]
+
+test('without resume the record keeps exactly the v0.11.0 shape', () => {
+  expect(progressRecord('s', RESUME_ITEMS, 5)).toEqual({ v: 1, sessionId: 's', done: 0, total: 1, current: 'a', updatedAt: 5 })
+  expect(progressRecord('s', RESUME_ITEMS, 5, EMPTY_RESUME)).toEqual({ v: 1, sessionId: 's', done: 0, total: 1, current: 'a', updatedAt: 5 })
+})
+
+test('resume fields are written only when set, permission as waiting', () => {
+  const resume = { lastPrompt: 'fix it', reply: 'Done.', next: 'review', asks: true, isAsking: true, askingTool: 'Bash', askingSince: 7, lastTurnAt: 3 }
+  expect(progressRecord('s', RESUME_ITEMS, 5, resume)).toEqual({
+    v: 1, sessionId: 's', done: 0, total: 1, current: 'a', updatedAt: 5,
+    lastPrompt: 'fix it', reply: 'Done.', next: 'review', asks: true, waiting: 'permission', waitingSince: 7, lastTurnAt: 3,
+  })
+})
+
+test('an old record parses with no resume fields', () => {
+  const old = parseRecord(JSON.stringify({ v: 1, sessionId: 's', done: 1, total: 2, current: 'x', updatedAt: 9 }))
+  expect(old).toEqual({ v: 1, sessionId: 's', done: 1, total: 2, current: 'x', updatedAt: 9 })
+})
+
+test('a bad resume field is dropped, the record and the good fields kept', () => {
+  const parsed = parseRecord(JSON.stringify({
+    v: 1, sessionId: 's', done: 1, total: 2, current: 'x', updatedAt: 9,
+    lastPrompt: 42, reply: 'ok\u001b[2Jdone\nmore', waiting: 'answer', waitingSince: -1, lastTurnAt: 8, next: 'n'.repeat(500),
+  }))
+  expect(parsed?.lastPrompt).toBeUndefined()
+  expect(parsed?.reply).toBe('ok [2Jdone more')
+  expect(parsed?.waiting).toBeUndefined()
+  expect(parsed?.waitingSince).toBeUndefined()
+  expect(parsed?.lastTurnAt).toBe(8)
+  expect(parsed?.next?.length).toBe(TEXT_MAX)
+  expect(parsed?.done).toBe(1)
 })
