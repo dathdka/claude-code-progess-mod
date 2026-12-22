@@ -16,6 +16,9 @@ export type Tone = 'text' | 'muted' | 'dim' | 'lamp' | 'warn'
 /** A row of the pane in one colour. `phase` is the index of the plan phase the row names. */
 export type PaneLine = { text: string; tone: Tone; isBold: boolean; phase?: number }
 
+/** A piece of a row in its own colour. */
+export type Segment = { text: string; tone: Tone | 'track'; isBold?: boolean }
+
 const BAR_CELL = '━'
 const RULE_CELL = '─'
 /** Cells between two columns. */

@@ -21,6 +21,8 @@ export type ProgressRecord = {
   asks?: true
   waiting?: 'permission'
   waitingSince?: number
+  /** The tool the open permission dialog asks about; its name alone, never its input. */
+  waitingTool?: string
   lastTurnAt?: number
 }
 
@@ -44,7 +46,7 @@ function resumeFields(r: Resume): Partial<ProgressRecord> {
     ...(r.reply === '' ? {} : { reply: truncate(r.reply, TEXT_MAX) }),
     ...(r.next === '' ? {} : { next: truncate(r.next, TEXT_MAX) }),
     ...(r.asks ? { asks: true as const } : {}),
-    ...(r.isAsking ? { waiting: 'permission' as const, waitingSince: r.askingSince } : {}),
+    ...(r.isAsking ? { waiting: 'permission' as const, waitingSince: r.askingSince, ...(r.askingTool === '' ? {} : { waitingTool: truncate(r.askingTool, TEXT_MAX) }) } : {}),
     ...(r.lastTurnAt === 0 ? {} : { lastTurnAt: r.lastTurnAt }),
   }
 }
@@ -89,6 +91,7 @@ function parseResume(o: Record<string, unknown>): Partial<ProgressRecord> {
   const reply = optionalText(o.reply)
   const next = optionalText(o.next)
   const isAsking = o.waiting === 'permission' && isCount(o.waitingSince)
+  const waitingTool = isAsking ? optionalText(o.waitingTool) : undefined
 
   return {
     ...(lastPrompt === undefined ? {} : { lastPrompt }),
@@ -96,6 +99,7 @@ function parseResume(o: Record<string, unknown>): Partial<ProgressRecord> {
     ...(next === undefined ? {} : { next }),
     ...(o.asks === true ? { asks: true as const } : {}),
     ...(isAsking ? { waiting: 'permission' as const, waitingSince: o.waitingSince as number } : {}),
+    ...(waitingTool === undefined ? {} : { waitingTool }),
     ...(isCount(o.lastTurnAt) ? { lastTurnAt: o.lastTurnAt } : {}),
   }
 }

@@ -33,33 +33,45 @@ export function litWindows(done: number, total: number, windows: number): number
 /** Blank rows above a section's title when the pane has rows to spare, and when it has not. */
 const ROOMY_GAP = 2
 const TIGHT_GAP = 1
-/** A list longer than this scrolls before the sections below it give up their rows. */
-const LIST_ROWS_KEPT = 10
+/** A list longer than this scrolls before the parts around it give up their rows. */
+const LIST_ROWS_KEPT = 6
 
-/** The rows of each section below the list, its title not counted; a section of 0 rows is not drawn. */
-export type SectionRows = { sessions: number; repos: number; quota: number }
-export type RowShares = SectionRows & { gap: number; tasks: number }
+/** The rows of each titled part, its title not counted; a part of 0 rows is not drawn. The first three stand above the tabs. */
+export type PartRows = { waiting: number; busy: number; finished: number; repos: number; quota: number }
+export type RowShares = PartRows & { gap: number; tasks: number }
 
-/** A section of `rows` rows with its title and the blank rows above it. */
-const sectionHeight = (rows: number, gap: number): number => (rows === 0 ? 0 : rows + 1 + gap)
-/** `count`, `count - 1`, … 0. */
-const downFrom = (count: number): number[] => Array.from({ length: count + 1 }, (_, dropped) => count - dropped)
+/** The rows all parts take: each its title and rows, one blank row between two session groups, `gap` beneath them and above each other part. */
+function heightOf({ waiting, busy, finished, repos, quota, gap }: PartRows & { gap: number }): number {
+  const groups = [waiting, busy, finished].filter(rows => rows > 0)
+  const below = [repos, quota].filter(rows => rows > 0)
+  const titled = [...groups, ...below].reduce((sum, rows) => sum + rows + 1, 0)
+
+  return titled + Math.max(0, groups.length - 1) + (groups.length > 0 ? gap : 0) + below.length * gap
+}
+
+/** `count - 1`, `count - 2`, … 0. */
+const below = (count: number): number[] => Array.from({ length: count }, (_, i) => count - 1 - i)
 
 /**
- * Who gets the `room` rows below the header. The list comes first: when it lacks rows the gaps close, then the quota loses rows
- * from the bottom, then the repositories, then the sessions go. The list gets every row left over.
+ * Who gets the `room` rows left by the scene and the header. The list keeps its first rows: when it lacks them the gaps close,
+ * then the finished sessions go, the quota and the repositories lose rows from the bottom, and the busy sessions and those that
+ * wait for the user go last. The list gets every row left over.
  */
-export function shareRows(room: number, wanted: SectionRows & { tasks: number }): RowShares {
-  const need = Math.max(1, Math.min(wanted.tasks, LIST_ROWS_KEPT))
-  const { sessions, repos, quota } = wanted
-  const none = { gap: TIGHT_GAP, sessions: 0, repos: 0, quota: 0 }
+export function shareRows(room: number, wanted: PartRows & { tasks: number }): RowShares {
+  const { tasks, ...parts } = wanted
+  const need = Math.max(1, Math.min(tasks, LIST_ROWS_KEPT))
+  const tight = { ...parts, gap: TIGHT_GAP }
+  const bare = { ...tight, finished: 0, quota: 0, repos: 0 }
+  const none = { ...bare, busy: 0, waiting: 0 }
   const tries = [
-    { gap: ROOMY_GAP, sessions, repos, quota },
-    ...downFrom(quota).map(rows => ({ gap: TIGHT_GAP, sessions, repos, quota: rows })),
-    ...downFrom(repos).map(rows => ({ gap: TIGHT_GAP, sessions, repos: rows, quota: 0 })),
+    { ...parts, gap: ROOMY_GAP },
+    tight,
+    { ...tight, finished: 0 },
+    ...below(parts.quota).map(quota => ({ ...tight, finished: 0, quota })),
+    ...below(parts.repos).map(repos => ({ ...bare, repos })),
+    { ...bare, busy: 0 },
   ]
-  const left = (t: SectionRows & { gap: number }): number => room - [t.sessions, t.repos, t.quota].reduce((sum, rows) => sum + sectionHeight(rows, t.gap), 0)
-  const fitting = tries.find(t => left(t) >= need) ?? none
+  const fitting = tries.find(t => room - heightOf(t) >= need) ?? none
 
-  return { ...fitting, tasks: Math.max(1, left(fitting)) }
+  return { ...fitting, tasks: Math.max(1, room - heightOf(fitting)) }
 }

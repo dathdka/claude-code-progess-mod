@@ -1,7 +1,6 @@
 import type { Limit, Readings } from '../types'
 import { GAP, barParts, truncate } from './style'
-
-export type Segment = { text: string; tone: 'text' | 'muted' | 'track' | 'warn' }
+import type { Segment } from './style'
 
 /** Percent at which a figure turns to the warning tone and the context toast fires. */
 export const WARN_PERCENT = 80

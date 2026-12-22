@@ -1,0 +1,60 @@
+import type { SessionRow, SessionState } from '../types'
+import { formatDuration } from './progress'
+import { GAP, truncate } from './style'
+import type { Segment } from './style'
+
+export type GroupId = 'waiting' | 'busy' | 'finished'
+/** The other sessions in one state: how many there are, and the lines of those shown. */
+export type SessionGroup = { id: GroupId; title: string; count: number; lines: Segment[][] }
+
+const GROUP_OF: Readonly<Record<SessionState, GroupId>> = { waiting: 'waiting', busy: 'busy', other: 'finished' }
+const GROUPS: ReadonlyArray<{ id: GroupId; title: string; max: number }> = [
+  { id: 'waiting', title: 'Chờ bạn', max: 5 },
+  { id: 'busy', title: 'Đang chạy', max: 5 },
+  { id: 'finished', title: 'Đã xong', max: 3 },
+]
+
+/** The columns every group shares: the account labels', and the whole width. */
+type Widths = { label: number; full: number }
+
+const ageOf = (since: number, now: number): string => (since > 0 ? formatDuration(now - since) : '')
+
+/** The account label, the name, and `right` at the edge; the name is cut, never `right`. */
+function nameLine(row: SessionRow, right: string, widths: Widths, tones: { name: Segment['tone']; right: Segment['tone'] }, isBold = false): Segment[] {
+  const end = right === '' ? '' : `${' '.repeat(GAP)}${right}`
+  const room = Math.max(0, widths.full - widths.label - end.length)
+
+  return [
+    { text: row.account.padEnd(widths.label), tone: 'dim' },
+    { text: truncate(row.name, room).padEnd(room), tone: tones.name, isBold },
+    { text: end, tone: tones.right },
+  ]
+}
+
+function linesOf(id: GroupId, row: SessionRow, now: number, widths: Widths): Segment[][] {
+  if (id === 'waiting') {
+    // a row kept in the session's state by an older version has no `waitFor` until the next poll
+    const waitFor = row.waitFor ?? ''
+
+    return [
+      nameLine(row, ageOf(row.waitSince, now), widths, { name: 'lamp', right: 'lamp' }, true),
+      [{ text: `${' '.repeat(widths.label)}${truncate(waitFor, Math.max(0, widths.full - widths.label))}`, tone: 'text' }],
+    ]
+  }
+  if (id === 'busy') return [nameLine(row, row.hasProgress && row.total > 0 ? `${row.done} / ${row.total}` : '', widths, { name: 'muted', right: 'muted' })]
+  const status = row.status === 'idle' ? '' : row.status === '' ? '?' : row.status
+
+  return [nameLine(row, [status, ageOf(row.statusSince, now)].filter(t => t !== '').join(' '), widths, { name: 'dim', right: 'dim' })]
+}
+
+/** The other sessions grouped by state, in the order the user needs them; a group without sessions is left out. */
+export function sessionGroups(rows: readonly SessionRow[], now: number, width: number): SessionGroup[] {
+  const longest = Math.max(0, ...rows.map(r => r.account.length))
+  const widths = { label: longest === 0 ? 0 : longest + 1, full: width }
+
+  return GROUPS.flatMap(({ id, title, max }) => {
+    const members = rows.filter(r => GROUP_OF[r.state] === id)
+
+    return members.length === 0 ? [] : [{ id, title, count: members.length, lines: members.slice(0, max).flatMap(r => linesOf(id, r, now, widths)) }]
+  })
+}

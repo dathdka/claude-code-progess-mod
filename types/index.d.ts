@@ -19,10 +19,12 @@ export type SessionRow = {
   current: string
   /** The account label (`A`, `B`, …), empty when the directory has none. */
   account: string
-  /** Why a waiting row waits: a permission dialog, or an idle session with work left. Empty when not waiting. */
+  /** Why a waiting row waits: a permission dialog, or an idle session with work left, a question or a next step. Empty when not waiting. */
   waitKind: 'permission' | 'answer' | ''
   /** Since when it waits, ms since epoch; 0 when unknown or not waiting. */
   waitSince: number
+  /** What a waiting session waits for, one line; '' when not waiting. */
+  waitFor: string
 }
 
 /** One quota window as the session usage reports it. */
@@ -54,18 +56,13 @@ export type TrackedPlan = { path: string; plan: Plan | null; lastTouchedAt: numb
 /** The plan files the session follows, in order of first touch, and whether the user pinned one by hand (touches then add none). */
 export type PlanState = { plans: TrackedPlan[]; isPinned: boolean }
 /** Which view the pane shows, which phase the user moved the focus to (null follows the current phase), and when. */
-export type PlanView = { view: 'todo' | 'plan' | 'roadmap'; focus: number | null; pressedAt: number }
-
-/** A phase of the project roadmap (a Markdown table with a Status column) and its state. */
-export type RoadmapStatus = 'done' | 'active' | 'pending'
-/** `goal` is the row's goal cell ('' without one); `plans` the file names of the .md files the row links to. */
-export type RoadmapPhase = { name: string; status: RoadmapStatus; goal: string; plans: string[] }
+export type PlanView = { view: 'todo' | 'plan'; focus: number | null; pressedAt: number }
 
 /** What this session publishes so another tab (or this one, after a while) can resume it: `asks` = the last answer ends with a question; `askingTool` = the tool whose permission dialog is open. */
 export type Resume = { lastPrompt: string; reply: string; next: string; asks: boolean; isAsking: boolean; askingTool: string; askingSince: number; lastTurnAt: number }
 
 declare module 'claude-code' {
   interface PluginState {
-    'task-progress': { todos: Item[]; tasks: Item[]; startedAt: number; finishedAt: number; idleCalls: number; sessions: SessionRow[]; gauges: GaugeState | null; activity: Activity; repos: Repo[]; plan: PlanState | null; planView: PlanView; roadmap: RoadmapPhase[]; resume: Resume }
+    'task-progress': { todos: Item[]; tasks: Item[]; startedAt: number; finishedAt: number; idleCalls: number; sessions: SessionRow[]; gauges: GaugeState | null; activity: Activity; repos: Repo[]; plan: PlanState | null; planView: PlanView; resume: Resume }
   }
 }
