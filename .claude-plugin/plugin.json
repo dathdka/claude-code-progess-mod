@@ -1,6 +1,6 @@
 {
   "name": "task-progress",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "description": "Pane tracking the session's todo/task list with a progress bar and a citadel scene whose windows light as tasks finish",
   "types": "./types/index.d.ts",
   "userConfig": {
@@ -48,9 +48,15 @@
     },
     "resumeAfterMinutes": {
       "type": "number",
-      "title": "Show the resume card after (minutes idle)",
-      "description": "The card above the prompt appears once this session has been idle this long (1-120).",
-      "default": 5
+      "title": "Show the return card after (minutes idle)",
+      "description": "The card in the pane, or above the prompt while the pane is closed, appears once this session has been idle this long (1-120).",
+      "default": 10
+    },
+    "isReturnSummaryOn": {
+      "type": "boolean",
+      "title": "Let a small model write the return card",
+      "description": "One Haiku call per idle spell sums up Claude's last answers, which counts toward your usage. Off: the card shows the answer's first sentence and the next step.",
+      "default": true
     },
     "prTargets": {
       "type": "string",

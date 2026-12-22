@@ -2,6 +2,7 @@ import { atom, read } from 'claude-code'
 import type { EngineInterface, RenderInput } from 'claude-code'
 
 import type { Resume, SessionRow } from '../types'
+import { isDrawnLately } from './away'
 import { cardLines, waitingLine } from './resume'
 import { EMPTY_RESUME } from './share'
 import { COLORS } from './style'
@@ -37,7 +38,8 @@ export async function renderBand($: EngineInterface, e: RenderInput<'AbovePrompt
   const width = e.props.bodyColumns
   const waiting = waitingLine(await read($, sessions), now, width)
   // a turn can start without a prompt (a background task, a wake-up): the card is for an idle session only
-  const card = e.props.isWorking ? [] : cardLines(await read($, resumeAtom), now, width, resumeAfterMs)
+  // the pane's card tells more: this one stands in while the pane does not show it
+  const card = e.props.isWorking || isDrawnLately(now) ? [] : cardLines(await read($, resumeAtom), now, width, resumeAfterMs)
   if (waiting === '' && card.length === 0) return undefined
 
   return bandTree($.ui.resolve(e), waiting, card)
