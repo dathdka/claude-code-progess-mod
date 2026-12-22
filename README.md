@@ -7,18 +7,21 @@ Claude Code mod: a pane that tracks the session's todo/task list with a progress
 - Claude's `TodoWrite` and `TaskCreate`/`TaskUpdate`/`TaskList` calls are picked up automatically.
 - The mod also registers its own tool, `mcp__task-progress__progress`, so the pane works in sessions without those tools. The model sends the full list `{ tasks: [{ subject, status }] }` at the start of multi-step work and again when a step starts or finishes.
 
-## The pane (v0.15.0)
+## The pane (v0.16.0)
 
 From top to bottom:
 
 - **Scene:** runs to the pane's edges; see below.
-- **Tabs and progress:** the tabs `Việc   Plan   Roadmap`, at the right `4 / 8, còn khoảng 12m, 2 agent` (tasks done, an estimate of the time left, subagents seen in the last 15 seconds), and a thin bar under them. A tab shows only when its view has something.
+- **Other sessions**, grouped: `Chờ bạn`, `Đang chạy`, `Đã xong`, each with its count.
+- **Tabs and progress:** the tabs `Việc   Plan`, at the right `4 / 8, còn khoảng 12m, 2 agent` (tasks done, an estimate of the time left, subagents seen in the last 15 seconds), and a thin bar under them. A tab shows only when its view has something.
 - **Tasks:** every task in its own order, one row each: `✓` done, `●` running, `○` left to do. A list longer than its rows scrolls to the running task and counts the rest (`↑ 3 mục`, `↓ 5 mục`).
-- **Sections**, each with a title and a rule: `Phiên khác` (the other sessions, with how many wait for you), `Repo` and `Hạn mức` (context and quota). A section with nothing to show is not drawn.
+- **`Repo` and `Hạn mức`** (context and quota).
+
+Each part has a title and a rule; one with nothing to show is not drawn.
 
 One colour, the lamp yellow of the painting's windows, marks progress, the running task, the open tab and a session that waits for you. Red marks warnings only.
 
-A short pane closes the blank rows between the sections first, then drops the quota from the bottom, then the repositories, then the sessions. The task list keeps up to ten rows until all of those are gone.
+A short pane closes blank rows first, then drops the finished sessions, the quota from the bottom, the repositories, the busy sessions, and the ones that wait for you last. The task list keeps up to six rows until all of those are gone.
 
 ### Scene
 
@@ -41,25 +44,37 @@ The model has to call `progress` itself, so the mod nudges it four ways:
 
 ## Other sessions
 
-Every session with the mod publishes its progress to `~/.claude/task-progress/<sessionId>.json` (or under `$CLAUDE_CONFIG_DIR`), and each pane reads Claude Code's own session list plus those files every 3 seconds. Under the list it shows up to 5 other sessions, one row each (name, what it does, tasks done):
+Every session with the mod publishes its progress to `~/.claude/task-progress/<sessionId>.json` (or under `$CLAUDE_CONFIG_DIR`), and each pane reads Claude Code's own session list plus those files every 3 seconds. Above the tabs it shows the other sessions in three groups:
 
 ```
-Sync giá AI       chờ bạn 4m                       3 / 5
-web-25            Write the compositor             2 / 6
-docs              xong                             3 / 3
+Chờ bạn ──────────────────────────────────────────── 2
+B Fix the order API                                 3m
+  Chờ duyệt: Bash
+A Price table                                      18m
+  Waiting for your OK: commit and push
+
+Đang chạy ────────────────────────────────────────── 1
+A Search page                                     3 / 5
+
+Đã xong ──────────────────────────────────────────── 1
+A Docs                                             42m
 ```
 
-A row in yellow is a session that waits for you: a permission dialog is open (`chờ duyệt`), or it is idle and either its last answer ends with a question or its list has work left (`chờ bạn`); since v0.12.0 an idle session with no list and no question is not counted. A row from another account carries its label (`B name`). A busy session shows its running task; a finished idle one reads `xong`, and a status the mod does not know is shown as `<status> <age>`. A session without the mod shows its state only. Past 5 rows the pane adds `và N phiên khác`. When a session goes from busy to idle a toast says so; option `isWaitSoundOn` (default off) also plays the jingle. Message a session with `/task-progress-tell <name prefix> <message>`: the first word is matched as a prefix of the session name or id (an exact name wins; an ambiguous prefix lists the candidates with their id), and the rest is the message. Files of ended sessions are removed when they end, and files left by crashed ones after a day.
+- **`Chờ bạn`:** a permission dialog is open, or the session is idle and its last answer ends with a question, it left a `next` step with the progress tool (since v0.16.0, also when its list is finished), or its list has work left. The second line says for what: the tool the dialog asks about (its name only, never its input), else the `next` step, the first sentence of the answer that asks, or the open task. Longest wait first.
+- **`Đang chạy`:** a busy session with its tasks done.
+- **`Đã xong`:** any other session with its time since; a status the mod does not know is shown as `<status> <age>`. A session without the mod never counts as waiting.
+
+The first two groups show 5 sessions and the last one 3; the count in the title is of all of them. A session's account label (`A`, `B`) comes first. When a session goes from busy to idle a toast says so; option `isWaitSoundOn` (default off) also plays the jingle. Message a session with `/task-progress-tell <name prefix> <message>`: the first word is matched as a prefix of the session name or id (an exact name wins; an ambiguous prefix lists the candidates with their id), and the rest is the message. Files of ended sessions are removed when they end, and files left by crashed ones after a day.
 
 ## Band above the prompt (v0.12.0)
 
-- `◆ chờ bạn: B·name (quyền, 3m) · …` — other sessions, of every account in `accounts`, waiting for you: `quyền` = a permission dialog, `trả lời` = idle with a question or work left. Longest wait first; what does not fit becomes `+N`.
+- `◆ chờ bạn: B·name (quyền, 3m) · …` — other sessions, of every account in `accounts`, waiting for you: `quyền` = a permission dialog, `trả lời` = idle with a question, a next step or work left. Longest wait first; what does not fit becomes `+N`.
 - After `resumeAfterMinutes` idle (default 5, 1-120) the band shows what you last asked, the first sentence of Claude's answer and the `next` step Claude gave the progress tool. It hides on your next prompt. Below 60 columns only the first line shows.
 - `accounts` (default `~/.claude=A,~/.claude-b=B`): which Claude config directories to read. The session's own directory is always read; each session still writes only into its own.
 
 ## Repositories and quota
 
-Under the sessions the pane shows two sections about the running session:
+Under the task list the pane shows two parts about the running session:
 
 ```
 Repo ─────────────────────────────────────────────────
@@ -100,22 +115,6 @@ Việc   Plan                   41 / 75, Big plan
 - **Focus:** the pane opens the phase being worked on (the first with an unfinished task). Press another phase's row to open it instead; a minute after the last press the pane returns to the current one. Finished tasks before the current one collapse into `✓ N việc đã xong`. A plan of one phase named like the plan shows its tasks alone.
 - **Refresh:** every tracked file is read every 5 seconds and when the session touches it. A file that cannot be read keeps its last plan.
 - **Toast:** `Phase ③ Hook & git done (15/15)`, once per phase; phases already complete when a plan is first read are not announced.
-
-## Roadmap view
-
-When the project has a roadmap, a `Roadmap` tab shows one row per phase, and the bar the share of phases done:
-
-```
-✓ P0    Repo + harness: Godot project, headless CI tests
-● P2a   Effect engine (triggers, primitives, st…  13 / 18
-○ P2b   Corruption levels + mutations + demon dice
-```
-
-- **Where it is looked for:** `roadmap.md` beside each tracked plan file (the one touched most recently first), then `<session cwd>/docs/superpowers/plans/roadmap.md`. The first that holds a roadmap table wins. It is read with the plans, every 5 seconds; a file that vanishes or stops parsing keeps the last reading.
-- **How it is read:** the first Markdown table whose header has a `Status` (or `State`) column, outside code fences. Each row is a phase named by its first cell (emphasis, code ticks and link targets removed). `done`, `complete(d)`, `finished`, `shipped`, `✅`, `✔`, `x` count as done; `in_progress`, `in progress`, `active`, `wip`, `doing`, `current`, `started`, `🚧`, `▶` as current; anything else as waiting. At most 24 rows.
-- **Goal:** the row's `Goal` column (or `Description`, `Summary`, `Objective`, `Scope`); without one, the first column other than the name and the status.
-- **Plan progress:** a phase shows `done/total` of the tracked plans that belong to it: a plan whose file name has the phase name as a word (`2026-11-06-p2a-effect-engine.md` for `P2a`), or a `.md` file its row links to. Tasks count as done as in the plan view (boxes, `Task N` todos, the ledger).
-- **Short panes:** the list scrolls to keep the current phase, with `↑ N mục` and `↓ N mục` for the rows left out.
 
 ## Completion sound
 

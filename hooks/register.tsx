@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Activity, GaugeState, Item, PlanState, PlanView, Repo, Resume, RoadmapPhase, SessionRow, TaskStatus, TrackedPlan } from '../types'
+import type { Activity, GaugeState, Item, PlanState, PlanView, Repo, Resume, SessionRow, TaskStatus, TrackedPlan } from '../types'
 import { isOk, parseProgressInput, summarize, withReminder } from './helpers'
 import { EMPTY_ACTIVITY, begin, end, touchedDirectory } from './activity'
 import { BAND_TICK_MS, DEFAULT_RESUME_MINUTES, DEFAULT_SOUND_SECONDS, GAUGE_STALE_MS, GIT_POLL_MS, LIST_TOOLS, MAX_RESUME_MINUTES, MAX_SOUND_SECONDS, MIN_RESUME_MINUTES, MIN_SOUND_SECONDS, PLAN_MS, POLL_MS, PROGRESS_TOOL, PROGRESS_TOOL_SPEC, TELL_USAGE, USAGE_MS, USAGE_PROMPT } from './constants'
@@ -10,13 +10,12 @@ import { newlyWaiting, parseTell, resolveTarget } from './overview'
 import { MAX_BYTES, NO_ANNOUNCED, freshPhases, isCleanPlanPath, parsePlan, planPathOf, plansOf, shouldResetFocus, touchPlanState, withLedgerState, withParsed } from './plan'
 import type { Announced } from './plan'
 import { phaseNumber } from './planview'
-import { roadmapPaths } from './roadmap'
 import { isAllDone } from './progress'
 import { applyReading, cacheRoot, touchRepo } from './repos'
 import type { RootCache } from './repos'
 import { playDone, soundPath } from './sound'
 import { hasSessionIdChanged, pollSessions, publishProgress, removeRecord, resetSyncState } from './sync'
-import { findRoot, logOnce, readLedger, readRoadmap, readStatus, readUsage, resetWatchState } from './watch'
+import { findRoot, logOnce, readLedger, readStatus, readUsage, resetWatchState } from './watch'
 import { DEFAULT_ACCOUNTS, parseAccounts } from './accounts'
 import type { Account } from './accounts'
 import { renderBand } from './band'
@@ -31,7 +30,6 @@ const gauges = atom({ plugin: 'task-progress', key: 'gauges' } as const, null as
 const idleCalls = atom({ plugin: 'task-progress', key: 'idleCalls' } as const, 0)
 const planAtom = atom({ plugin: 'task-progress', key: 'plan' } as const, null as PlanState | null)
 const repos = atom({ plugin: 'task-progress', key: 'repos' } as const, [] as Repo[])
-const roadmapAtom = atom({ plugin: 'task-progress', key: 'roadmap' } as const, [] as RoadmapPhase[])
 const sessions = atom({ plugin: 'task-progress', key: 'sessions' } as const, [] as SessionRow[])
 const startedAt = atom({ plugin: 'task-progress', key: 'startedAt' } as const, 0)
 const tasks = atom({ plugin: 'task-progress', key: 'tasks' } as const, [] as Item[])
@@ -65,9 +63,6 @@ let seenPlans: readonly TrackedPlan[] = []
 let isPlanDirty = false
 /** Per tracked plan, its phase names and the phases complete at the last read (a phase is news only when it newly joins them). */
 let announced: Announced = NO_ANNOUNCED
-/** The session's working directory (a roadmap may sit in its plans directory) and the roadmap file and text last shown. */
-let projectCwd: string | undefined
-let roadmapSource = ''
 
 let isPolling = false
 /** The account directories whose sessions the pane shows, parsed from `accounts` at session start. */
@@ -245,12 +240,6 @@ async function readPlansOnce($: EngineInterface): Promise<void> {
     const done = await readLedger($, path)
     if (done !== undefined) await update($, planAtom, s => withLedgerState(s, path, done))
   }
-  const recent = [...plansOf(await read($, planAtom))].sort((a, b) => (b.lastTouchedAt ?? 0) - (a.lastTouchedAt ?? 0)).map(t => t.path)
-  // a roadmap no longer found keeps the last one shown, like a plan file
-  const found = await readRoadmap($, roadmapPaths(recent, projectCwd))
-  if (found === undefined || found.source === roadmapSource) return
-  roadmapSource = found.source
-  await update($, roadmapAtom, () => found.phases)
 }
 
 /** The tracked plan files are read; a request made during a read makes it run once more, so none is dropped. */
@@ -411,8 +400,6 @@ export const register: Register = (on, options) => {
   isReadingPlan = false
   isPlanDirty = false
   announced = NO_ANNOUNCED
-  projectCwd = undefined
-  roadmapSource = ''
   resetWatchState()
   resetSyncState()
   customSound = typeof options.soundFile === 'string' ? options.soundFile : ''
@@ -420,7 +407,6 @@ export const register: Register = (on, options) => {
   soundMs = Math.min(MAX_SOUND_SECONDS, Math.max(MIN_SOUND_SECONDS, seconds)) * 1000
 
   on('session.start', async ($, e, next) => {
-    projectCwd = e.cwd
     await $.command.register({
       name: 'task-progress',
       description: 'Show the task progress pane (todo/task list, percent done)',

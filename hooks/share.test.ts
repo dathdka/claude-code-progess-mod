@@ -101,7 +101,7 @@ test('resume fields are written only when set, permission as waiting', () => {
   const resume = { lastPrompt: 'fix it', reply: 'Done.', next: 'review', asks: true, isAsking: true, askingTool: 'Bash', askingSince: 7, lastTurnAt: 3 }
   expect(progressRecord('s', RESUME_ITEMS, 5, resume)).toEqual({
     v: 1, sessionId: 's', done: 0, total: 1, current: 'a', updatedAt: 5,
-    lastPrompt: 'fix it', reply: 'Done.', next: 'review', asks: true, waiting: 'permission', waitingSince: 7, lastTurnAt: 3,
+    lastPrompt: 'fix it', reply: 'Done.', next: 'review', asks: true, waiting: 'permission', waitingSince: 7, waitingTool: 'Bash', lastTurnAt: 3,
   })
 })
 
@@ -122,4 +122,11 @@ test('a bad resume field is dropped, the record and the good fields kept', () =>
   expect(parsed?.lastTurnAt).toBe(8)
   expect(parsed?.next?.length).toBe(TEXT_MAX)
   expect(parsed?.done).toBe(1)
+})
+
+test('the tool of a permission ask is read back, and only with the ask', () => {
+  const parse = (over: Record<string, unknown>) => parseRecord(JSON.stringify({ v: 1, sessionId: 's', done: 1, total: 2, current: 'x', updatedAt: 9, ...over }))
+  expect(parse({ waiting: 'permission', waitingSince: 7, waitingTool: 'Ba\nsh' })?.waitingTool).toBe('Ba sh')
+  expect(parse({ waiting: 'permission', waitingSince: 7, waitingTool: 5 })?.waitingTool).toBeUndefined()
+  expect(parse({ waitingTool: 'Bash' })?.waitingTool).toBeUndefined()
 })

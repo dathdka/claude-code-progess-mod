@@ -6,7 +6,7 @@ import { cardLines, endsWithQuestion, firstLine, firstSentence, waitingLine } fr
 const MIN = 60_000
 const row = (over: Partial<SessionRow>): SessionRow => ({
   sessionId: 'a', name: 'alpha', status: 'idle', state: 'waiting', statusSince: 0, startedAt: 0, hasProgress: true,
-  done: 0, total: 1, current: '', account: '', waitKind: 'answer', waitSince: 0, ...over,
+  done: 0, total: 1, current: '', account: '', waitKind: 'answer', waitSince: 0, waitFor: '', ...over,
 })
 const resume = (over: Partial<Resume>): Resume => ({
   lastPrompt: 'kiểm lại MR', reply: 'Đã sửa.', next: 'chờ lead', asks: false, isAsking: false, askingTool: '', askingSince: 0, lastTurnAt: 0, ...over,

@@ -537,8 +537,10 @@ test('the pane lists the other sessions: who waits, how far each got, what a bus
   await clock.settle()
 
   expect(await ui.find({ type: 'Text', text: /alpha/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /2 \/ 5/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /chờ bạn 4m/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^Chờ bạn ─+ 1$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /alpha +4m$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Đang dở: reviewing/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^Đang chạy ─+ 1$/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /beta/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /\bme\b/ })).toBeUndefined()
   await ui.unmount()
@@ -559,7 +561,7 @@ test('a session that ends disappears at the next poll, and with no others there 
   await clock.advance(POLL_MS)
 
   expect(await ui.find({ type: 'Text', text: /alpha|beta/ })).toBeUndefined()
-  expect(await ui.find({ type: 'Text', text: /chờ bạn/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /Chờ bạn|Đang chạy/ })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -621,7 +623,8 @@ test('no record is removed from a capped or partly unreadable registry', async (
   await boot($)
   const ui = await mountOverview($)
   await clock.settle()
-  expect(await ui.find({ type: 'Text', text: /và 25 phiên khác/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^Đang chạy ─+ 30$/ })).toBeDefined()
+  expect((await ui.findAll({ type: 'Text', text: /^(. )?sess\d+ *$/ })).filter(t => t.props.wrap !== undefined).length).toBe(5)
   expect(capped.removed).toEqual([])
   await ui.unmount()
 })
@@ -678,7 +681,8 @@ test('only 30 sessions are read and 5 shown, the rest are counted', async ($, on
   const ui = await mountOverview($)
   await clock.settle()
 
-  expect(await ui.find({ type: 'Text', text: /và 25 phiên khác/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^Đang chạy ─+ 30$/ })).toBeDefined()
+  expect((await ui.findAll({ type: 'Text', text: /^(. )?sess\d+ *$/ })).filter(t => t.props.wrap !== undefined).length).toBe(5)
   await ui.unmount()
 })
 
@@ -748,7 +752,7 @@ test('a toast that fails never breaks the poll: the jingle still plays', { optio
   await clock.settle()
   const ui = await mountOverview($)
 
-  expect(await ui.find({ type: 'Text', text: /chờ bạn/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Chờ bạn/ })).toBeDefined()
   expect(disk.played.length).toBe(1)
   await ui.unmount()
 })
@@ -2184,53 +2188,19 @@ test('two main-session calls at once at the 10th count: only the call that count
   expect(remindedAt(both.map(r => r.context))).toHaveLength(1)
 })
 
-const ROADMAP_TEXT = `# Roadmap
-
-| Phase | Goal | Status |
-|---|---|---|
-| P0 | Base | done |
-| P1 | Net | done |
-| P2a | Items | in_progress |
-| P2b | Demon | not_started |
-`
-
-test('a roadmap in the project gives a Roadmap tab, without any plan', async ($, on) => {
+test('a roadmap file in the project adds no tab', async ($, on) => {
   const { clock, disk } = await planSetup($, on)
-  disk.put('/work/docs/superpowers/plans/roadmap.md', ROADMAP_TEXT)
-  await clock.advance(5000)
-  const ui = await mountPane($)
-  expect(await ui.find({ key: 'tab-plan' })).toBeUndefined()
-  await ui.press({ key: 'tab-roadmap' })
-  expect(await textsOf(ui, /^2 \/ 4$/)).toBeGreaterThan(0)
-  await ui.unmount()
-})
-
-test('a roadmap beside the tracked plan is found, and a vanished file keeps it', async ($, on) => {
-  const { clock, disk } = await planSetup($, on)
-  disk.put('/w/docs/plans/roadmap.md', ROADMAP_TEXT)
+  const table = '| Phase | Goal | Status |\n|---|---|---|\n| P0 | Base | done |\n| P1 | Net | in_progress |\n'
+  for (const dir of ['/work/docs/superpowers/plans', '/w/docs/plans']) disk.put(`${dir}/roadmap.md`, table)
   await readPlan($, clock)
-  disk.files.delete('/w/docs/plans/roadmap.md')
   await clock.advance(5000)
   const ui = await mountPane($)
-  await ui.press({ key: 'tab-roadmap' })
-  expect(await ui.find({ type: 'Text', text: /^● P2a +Items$/ })).toBeDefined()
-  await ui.press({ key: 'tab-plan' })
-  expect(await ui.find({ type: 'Text', text: /Phase 1: Base/ })).toBeDefined()
+  expect((await ui.findAll({ type: 'Button' })).map(b => b.props.label)).toEqual(['Việc', 'Plan'])
   await ui.unmount()
 })
 
-test('no roadmap file means no roadmap tab', async ($, on) => {
+test('a short pane still keeps a task row in both views', async ($, on) => {
   const { clock } = await planSetup($, on)
-  await readPlan($, clock)
-  await clock.advance(5000)
-  const ui = await mountPane($)
-  expect(await ui.find({ type: 'Text', text: /Roadmap/ })).toBeUndefined()
-  await ui.unmount()
-})
-
-test('a short pane with a roadmap still keeps a task row in both views', async ($, on) => {
-  const { clock, disk } = await planSetup($, on)
-  disk.put('/w/docs/plans/roadmap.md', ROADMAP_TEXT)
   await $.tool.call({ tool: 'TodoWrite', todos: [{ content: 'only task', status: 'in_progress', activeForm: 'O' }] })
   await readPlan($, clock)
   const ui = await mountPlanPane($, 9)
@@ -2241,58 +2211,6 @@ test('a short pane with a roadmap still keeps a task row in both views', async (
   expect(await planUi.find({ type: 'Text', text: /Task 2: B/ })).toBeDefined()
   expect(await openPhases(planUi)).toEqual(['Phase 1: Base'])
   await planUi.unmount()
-})
-
-const ROADMAP_P2A = `| Phase | Goal | Status |
-|---|---|---|
-| P0 | Base harness | done |
-| P1 | Net sandbox | done |
-| P2a | Effect engine | in_progress |
-| P2b | Demon | not_started |
-`
-const P2A_PLAN = '/w/docs/plans/2026-11-06-p2a-effect-engine.md'
-
-test('the roadmap view lists the phases with their goals, and Việc goes back', async ($, on) => {
-  const { clock, disk } = await planSetup($, on)
-  disk.put('/work/docs/superpowers/plans/roadmap.md', ROADMAP_P2A)
-  await clock.advance(5000)
-  const ui = await mountPane($)
-  expect(await ui.find({ key: 'tab-plan' })).toBeUndefined()
-  expect((await ui.find({ key: 'tab-roadmap' }))?.props.label).toBe('Roadmap')
-  await ui.press({ key: 'tab-roadmap' })
-  expect(await ui.find({ type: 'Text', text: /^✓ P0 +Base harness$/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /^● P2a +Effect engine$/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /^○ P2b +Demon$/ })).toBeDefined()
-  await ui.press({ key: 'tab-todo' })
-  expect(await ui.find({ type: 'Text', text: /^○ P2b +Demon$/ })).toBeUndefined()
-  expect(await ui.find({ type: 'Text', text: /Chưa có việc nào/ })).toBeDefined()
-  await ui.unmount()
-})
-
-test('the roadmap view shows the progress of the tracked plan named after the phase, and Plan switches views', async ($, on) => {
-  const { clock, disk } = await planSetup($, on)
-  disk.put(P2A_PLAN, PLAN_TEXT)
-  disk.put('/w/docs/plans/roadmap.md', ROADMAP_P2A)
-  await $.tool.call({ tool: 'Read', file_path: P2A_PLAN } as never)
-  await clock.settle()
-  const ui = await mountPane($)
-  await ui.press({ key: 'tab-roadmap' })
-  expect(await ui.find({ type: 'Text', text: /^● P2a +Effect engine +1 \/ 3$/ })).toBeDefined()
-  expect((await ui.find({ key: 'tab-plan' }))?.props.label).toBe('Plan')
-  await ui.press({ key: 'tab-plan' })
-  expect(await ui.find({ type: 'Text', text: /Phase 1: Base/ })).toBeDefined()
-  expect((await ui.find({ key: 'tab-roadmap' }))?.props.label).toBe('Roadmap')
-  await ui.unmount()
-})
-
-test('a short pane in the roadmap view still shows the current phase', async ($, on) => {
-  const { clock, disk } = await planSetup($, on)
-  disk.put('/work/docs/superpowers/plans/roadmap.md', ROADMAP_P2A)
-  await clock.advance(5000)
-  const ui = await mountPlanPane($, 8)
-  await ui.press({ key: 'tab-roadmap' })
-  expect(await ui.find({ type: 'Text', text: /^● P2a/ })).toBeDefined()
-  await ui.unmount()
 })
 
 test('the pane shows the sessions of the second account and of an unlisted own directory', async ($, on) => {
@@ -2595,7 +2513,7 @@ test('no line of the pane wraps, whatever the names hold (wide characters)', asy
   await ui.unmount()
 })
 
-test('each part under the list has its own title, and the sessions title counts those that wait for you', async ($, on) => {
+test('each part has its own title as wide as the pane, the sessions that wait for you above the tabs', async ($, on) => {
   mockUsage(on, { value: gaugeUsage(62) })
   const { clock, disk } = await repoSetup($, on)
   gitWorld(disk, { '/w/a': '/w/a' }, { '/w/a': '## main\n' })
@@ -2604,17 +2522,19 @@ test('each part under the list has its own title, and the sessions title counts 
   await edit($, '/w/a/a.ts')
   await clock.advance(5000)
   const ui = await mountPane($)
-  for (const title of [/^Phiên khác ─+ 1 chờ bạn$/, /^Repo ─+$/, /^Hạn mức ─+$/]) {
+  for (const title of [/^Chờ bạn ─+ 1$/, /^Repo ─+$/, /^Hạn mức ─+$/]) {
     const line = (await ui.findAll({ type: 'Text', text: title }))[0]
     expect((line?.text ?? '').length).toBe(92)
   }
+  const order = (await ui.findAll({ type: 'Text', text: /^(Chờ bạn ─.*|Việc|Repo ─.*)$/ })).map(t => (t.text ?? '').split(' ─')[0])
+  expect(order).toEqual(['Chờ bạn', 'Việc', 'Repo'])
   await ui.unmount()
 })
 
 test('a part with nothing to show has no title, and the pane has no reply field', async ($, on) => {
   mock.clock(on, { now: NOW })
   const ui = await mountPane($)
-  expect(await ui.find({ type: 'Text', text: /Phiên khác|Repo|Hạn mức|─/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /Chờ bạn|Đang chạy|Đã xong|Repo|Hạn mức|─/ })).toBeUndefined()
   expect((await ui.findAll({ type: 'Input' })).length).toBe(0)
   await ui.unmount()
 })

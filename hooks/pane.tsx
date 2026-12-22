@@ -1,21 +1,22 @@
 import { atom, read } from 'claude-code'
 import type { EngineInterface, RenderInput } from 'claude-code'
 
-import type { Activity, GaugeState, Item, Plan, PlanView, Repo, RoadmapPhase, SessionRow } from '../types'
+import type { Activity, GaugeState, Item, Plan, PlanView, Repo, SessionRow } from '../types'
 import { EMPTY_ACTIVITY, agentsText } from './activity'
-import { listLines, repoLines, section, segmentLines, sessionLines } from './blocks'
+import { listLines, repoLines, section, segmentLines } from './blocks'
 import { DEFAULT_COLUMNS, SIDE_PADDING, STALE_CALLS } from './constants'
 import { quotaRows } from './gauges'
 import { summarize } from './helpers'
 import { CHROME_ROWS, DEFAULT_BODY_ROWS, MAX_SCENE_COLUMNS, litWindows, shareRows } from './layout'
-import { visibleRows } from './overview'
+import type { RowShares } from './layout'
 import { currentPhase, mergePlans, phaseDoneCount } from './plan'
 import { appliedPlans, openPhase, showView } from './planstate'
 import { planLines, shownFocus } from './planview'
 import { timingText } from './progress'
 import { visibleRepos } from './repos'
-import { roadmapPhasesOf, roadmapProgress, roadmapRows } from './roadmap'
 import { drawScene } from './scene'
+import { sessionGroups } from './sessiongroups'
+import type { GroupId, SessionGroup } from './sessiongroups'
 import { COLORS, GAP, barParts, truncate } from './style'
 import type { PaneLine } from './style'
 import { taskListLines } from './tasklist'
@@ -26,7 +27,6 @@ const finishedAt = atom({ plugin: 'task-progress', key: 'finishedAt' } as const,
 const gauges = atom({ plugin: 'task-progress', key: 'gauges' } as const, null as GaugeState | null)
 const idleCalls = atom({ plugin: 'task-progress', key: 'idleCalls' } as const, 0)
 const repos = atom({ plugin: 'task-progress', key: 'repos' } as const, [] as Repo[])
-const roadmapAtom = atom({ plugin: 'task-progress', key: 'roadmap' } as const, [] as RoadmapPhase[])
 const sessions = atom({ plugin: 'task-progress', key: 'sessions' } as const, [] as SessionRow[])
 const startedAt = atom({ plugin: 'task-progress', key: 'startedAt' } as const, 0)
 const tasks = atom({ plugin: 'task-progress', key: 'tasks' } as const, [] as Item[])
@@ -36,7 +36,7 @@ const viewAtom = atom({ plugin: 'task-progress', key: 'planView' } as const, { v
 export const PANE = 'task-progress'
 /** Cells between two tabs. */
 const TAB_GAP = 3
-const TAB_LABELS: Readonly<Record<PlanView['view'], string>> = { todo: 'Việc', plan: 'Plan', roadmap: 'Roadmap' }
+const TAB_LABELS: Readonly<Record<PlanView['view'], string>> = { todo: 'Việc', plan: 'Plan' }
 const NO_TASKS: readonly PaneLine[] = [
   { text: 'Chưa có việc nào.', tone: 'text', isBold: false },
   { text: 'Claude lập kế hoạch thì việc hiện ở đây.', tone: 'dim', isBold: false },
@@ -75,19 +75,8 @@ function planView(plan: Plan, view: PlanView, now: number, width: number): View 
 
 /** The views there are, the task list always first. */
 async function viewsOf($: EngineInterface, items: readonly Item[], now: number, width: number): Promise<View[]> {
-  const applied = await appliedPlans($)
-  const plan = mergePlans(applied)
-  const roadmap = roadmapPhasesOf(await read($, roadmapAtom))
-  const roadmapView: View = {
-    id: 'roadmap',
-    done: roadmap.filter(p => p.status === 'done').length,
-    total: roadmap.length,
-    note: '',
-    isWarning: false,
-    draw: rows => roadmapRows(roadmap, roadmapProgress(roadmap, applied), rows, width),
-  }
-
-  return [await taskView($, items, now, width), ...(plan === null ? [] : [planView(plan, await read($, viewAtom), now, width)]), ...(roadmap.length === 0 ? [] : [roadmapView])]
+  const plan = mergePlans(await appliedPlans($))
+  return [await taskView($, items, now, width), ...(plan === null ? [] : [planView(plan, await read($, viewAtom), now, width)])]
 }
 
 /** The open view's count and note, in at most `width` cells; the note is cut, never the count. */
@@ -131,22 +120,30 @@ function headerRow($: EngineInterface, ui: Ui, views: readonly View[], open: Vie
   )
 }
 
-/** The parts below the list: the other sessions, the repositories and the quota, as rows not yet cut to the pane's height. */
-async function sectionsOf($: EngineInterface, ui: Ui, now: number, inner: number) {
-  const all = await read($, sessions)
-  const { shown, more } = visibleRows(all)
+/** The titled parts around the list, as rows not yet cut to the pane's height: the other sessions in groups, the repositories, the quota. */
+async function partsOf($: EngineInterface, ui: Ui, now: number, inner: number) {
   const gaugeState = await read($, gauges)
-  const waiting = all.filter(s => s.state === 'waiting').length
+  const groups = sessionGroups(await read($, sessions), now, inner)
+  const rowsOf = (id: GroupId): number => groups.find(g => g.id === id)?.lines.length ?? 0
+  const repoRows = repoLines(ui, visibleRepos(await read($, repos)), inner)
+  const quota = gaugeState === null ? [] : segmentLines(ui, quotaRows(gaugeState.readings, now, inner))
 
-  return {
-    waiting: waiting === 0 ? '' : `${waiting} chờ bạn`,
-    sessions: sessionLines(ui, shown, more, now, inner),
-    repos: repoLines(ui, visibleRepos(await read($, repos)), inner),
-    quota: gaugeState === null ? [] : segmentLines(ui, quotaRows(gaugeState.readings, now, inner)),
-  }
+  return { groups, repoRows, quota, wanted: { waiting: rowsOf('waiting'), busy: rowsOf('busy'), finished: rowsOf('finished'), repos: repoRows.length, quota: quota.length } }
 }
 
-/** The pane's drawing: the scene, the tabs over a thin bar, the open view's list, and titled sections for the sessions, the repositories and the quota. */
+/** The groups of other sessions that got their rows, above the tabs: those that wait for the user first. */
+function groupsBlock(ui: Ui, groups: readonly SessionGroup[], share: RowShares, inner: number) {
+  const { Box } = ui
+  const shown = groups.filter(g => share[g.id] > 0)
+
+  return shown.length === 0 ? null : (
+    <Box flexDirection="column" marginBottom={share.gap} flexShrink={0}>
+      {shown.map((g, i) => section(ui, { title: g.title, right: String(g.count), rightTone: g.id === 'waiting' ? 'lamp' : 'muted', lines: segmentLines(ui, g.lines) }, i === 0 ? 0 : 1, inner))}
+    </Box>
+  )
+}
+
+/** The pane's drawing: the scene, the other sessions in groups, the tabs over a thin bar, the open view's list, the repositories and the quota. */
 export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
   const ui = $.ui.resolve(e)
   const { Box, Text } = ui
@@ -163,19 +160,15 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
   const open = views.find(v => v.id === wantedView) ?? (views[0] as View)
   const { done, total } = summarize(items)
   const scene = await drawScene($, e, available, bodyRows, litWindows(done, total, WINDOWS.length))
-  const parts = await sectionsOf($, ui, now, inner)
-  const share = shareRows(bodyRows - scene.rows - CHROME_ROWS, {
-    tasks: open.draw(Number.MAX_SAFE_INTEGER).length,
-    sessions: parts.sessions.length,
-    repos: parts.repos.length,
-    quota: parts.quota.length,
-  })
+  const parts = await partsOf($, ui, now, inner)
+  const share = shareRows(bodyRows - scene.rows - CHROME_ROWS, { ...parts.wanted, tasks: open.draw(Number.MAX_SAFE_INTEGER).length })
   const { filled, rest } = barParts(open.total === 0 ? 0 : (open.done / open.total) * 100, inner)
 
   return (
     <Box flexDirection="column" backgroundColor={COLORS.card} height={height}>
       {scene.node}
       <Box flexDirection="column" flexGrow={1} paddingX={SIDE_PADDING} paddingY={1}>
+        {groupsBlock(ui, parts.groups, share, inner)}
         {headerRow($, ui, views, open, inner)}
         <Text>
           <Text color={COLORS.lamp}>{filled}</Text>
@@ -184,9 +177,8 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
         <Box flexDirection="column" flexGrow={1} marginTop={1}>
           {listLines(ui, open.draw(share.tasks), index => openPhase($, index))}
         </Box>
-        {section(ui, 'Phiên khác', parts.waiting, parts.sessions.slice(0, share.sessions), share.gap, inner)}
-        {section(ui, 'Repo', '', parts.repos.slice(0, share.repos), share.gap, inner)}
-        {section(ui, 'Hạn mức', '', parts.quota.slice(0, share.quota), share.gap, inner)}
+        {section(ui, { title: 'Repo', right: '', rightTone: 'muted', lines: parts.repoRows.slice(0, share.repos) }, share.gap, inner)}
+        {section(ui, { title: 'Hạn mức', right: '', rightTone: 'muted', lines: parts.quota.slice(0, share.quota) }, share.gap, inner)}
       </Box>
     </Box>
   )

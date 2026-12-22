@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { SessionRow } from '../types'
-import { MAX_ROWS, buildRows, describeRow, layoutRow, newlyWaiting, parseTell, resolveTarget, visibleRows } from './overview'
+import { buildRows, newlyWaiting, parseTell, resolveTarget } from './overview'
 import type { ProgressRecord, RegistryEntry } from './share'
 
 const MIN = 60_000
@@ -39,6 +39,7 @@ const row = (over: Partial<SessionRow>): SessionRow => ({
   account: '',
   waitKind: '',
   waitSince: 0,
+  waitFor: '',
   ...over,
 })
 
@@ -92,48 +93,12 @@ test('a session without a name is shown by the start of its id', () => {
   expect(one?.name).toBe('12345678')
 })
 
-test('at most five rows are shown and the rest are counted', () => {
-  const many = Array.from({ length: 8 }, (_, i) => row({ sessionId: `s${i}` }))
-  const { shown, more } = visibleRows(many)
-  expect(shown.length).toBe(MAX_ROWS)
-  expect(more).toBe(3)
-  expect(visibleRows(many.slice(0, 2))).toEqual({ shown: many.slice(0, 2), more: 0 })
-  expect(visibleRows([])).toEqual({ shown: [], more: 0 })
-})
-
-test('a waiting row says how long, a busy row says what it does', () => {
-  const waiting = describeRow(row({ state: 'waiting', status: 'idle', statusSince: 10 * MIN, waitKind: 'answer', waitSince: 10 * MIN }), 14 * MIN)
-  expect(waiting).toEqual({ name: 'alpha', progress: '1 / 3', detail: 'chờ bạn 4m' })
-  const busy = describeRow(row({}), 0)
-  expect(busy.detail).toBe('doing it')
-  expect(describeRow(row({ current: '' }), 0).detail).toBe('đang chạy')
-})
-
-test('a finished idle session reads xong; an unknown status shows its word and age', () => {
-  const finished = describeRow(row({ state: 'other', status: 'idle', done: 3, total: 3, statusSince: 0 }), 0)
-  expect(finished.detail).toBe('xong')
-  expect(finished.progress).toBe('3 / 3')
-  const odd = describeRow(row({ state: 'other', status: 'dreaming', statusSince: 5 * MIN, hasProgress: false, total: 0, done: 0 }), 8 * MIN)
-  expect(odd.detail).toBe('dreaming 3m')
-  expect(odd.progress).toBe('')
-})
-
-test('a session with a record but no tasks shows no count', () => {
-  expect(describeRow(row({ done: 0, total: 0 }), 0).progress).toBe('')
-})
-
 test('only a session that went from busy to idle is newly waiting, never on the first poll', () => {
   const now = [row({ sessionId: 'a', state: 'waiting', status: 'idle' }), row({ sessionId: 'b', state: 'waiting', status: 'idle' }), row({ sessionId: 'c', state: 'busy' })]
   expect(newlyWaiting(undefined, now)).toEqual([])
   const before = new Map([['a', 'busy'], ['b', 'idle'], ['c', 'busy']])
   expect(newlyWaiting(before, now).map(r => r.sessionId)).toEqual(['a'])
   expect(newlyWaiting(new Map(), now)).toEqual([])
-})
-
-test('a row is laid out in three columns that fill the width', () => {
-  const text = { name: 'alpha', progress: '2 / 5', detail: 'chờ bạn 4m' }
-  expect(layoutRow(text, 56)).toEqual({ left: 'alpha'.padEnd(18), middle: 'chờ bạn 4m'.padEnd(31), right: '  2 / 5' })
-  expect(layoutRow({ ...text, name: 'a-very-long-session-name' }, 56).left).toBe('a-very-long-ses…  ')
 })
 
 test('a tell command is a name prefix, then the message', () => {
@@ -195,8 +160,18 @@ test('an idle session waits only for a question or unfinished tasks', () => {
   ])
 })
 
-test('a row shows its account label and says chờ duyệt for a permission ask', () => {
-  const text = describeRow(row({ name: 'alpha', account: 'B', state: 'waiting', waitKind: 'permission', waitSince: 0, statusSince: 0 }), 0)
-  expect(text.name).toBe('B alpha')
-  expect(text.detail).toBe('chờ duyệt')
+test('a finished idle session that left a next step waits for you, and says for what', () => {
+  const [one] = buildRows('me', [entry({ status: 'idle', statusSince: 50 })], [record({ done: 3, total: 3, next: 'Chờ OK: commit, push' })])
+  expect([one?.state, one?.waitKind, one?.waitSince, one?.waitFor]).toEqual(['waiting', 'answer', 50, 'Chờ OK: commit, push'])
+})
+
+test('what a session waits for: the tool of a permission ask, else the next step, the question, the open task', () => {
+  const waitFor = (status: string, over: Partial<ProgressRecord>) => buildRows('me', [entry({ status })], [record(over)])[0]?.waitFor
+  expect(waitFor('busy', { waiting: 'permission', waitingSince: 1, waitingTool: 'Bash', next: 'n' })).toBe('Chờ duyệt: Bash')
+  expect(waitFor('busy', { waiting: 'permission', waitingSince: 1 })).toBe('Chờ duyệt một thao tác')
+  expect(waitFor('idle', { next: 'n', asks: true, reply: 'r' })).toBe('n')
+  expect(waitFor('idle', { asks: true, reply: 'r' })).toBe('r')
+  expect(waitFor('idle', { reply: 'r' })).toBe('Đang dở: doing it')
+  expect(waitFor('idle', { current: '' })).toBe('Chờ câu trả lời của bạn')
+  expect(waitFor('busy', { next: 'n' })).toBe('')
 })

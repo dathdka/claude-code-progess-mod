@@ -1,23 +1,28 @@
 import type { SessionRow, SessionState } from '../types'
-import { formatDuration } from './progress'
 import type { ProgressRecord, RegistryEntry } from './share'
-import { columns } from './style'
 
-export const MAX_ROWS = 5
 const INTERACTIVE = 'interactive'
 const ID_PREFIX = 8
 
-export type RowText = { name: string; progress: string; detail: string }
-
 const isFinished = (done: number, total: number): boolean => total > 0 && done >= total
 
-/** A permission dialog always waits; an idle session waits only when its last answer asks a question or its list has work left. */
-function stateOf(status: string, done: number, total: number, isAsking: boolean, asks: boolean): SessionState {
-  if (isAsking) return 'waiting'
+/** A permission dialog always waits; an idle session waits when it asks a question, names a next step, or its list has work left. */
+function stateOf(status: string, record: ProgressRecord | undefined): SessionState {
+  if (record?.waiting === 'permission') return 'waiting'
   if (status === 'busy') return 'busy'
-  if (status === 'idle') return asks || (total > 0 && !isFinished(done, total)) ? 'waiting' : 'other'
+  if (status !== 'idle' || record === undefined) return 'other'
+  const hasWorkLeft = record.total > 0 && !isFinished(record.done, record.total)
 
-  return 'other'
+  return record.asks === true || (record.next ?? '') !== '' || hasWorkLeft ? 'waiting' : 'other'
+}
+
+/** What a waiting session waits for, in the best words its record has. */
+function waitForOf(record: ProgressRecord | undefined): string {
+  if (record?.waiting === 'permission') return record.waitingTool === undefined ? 'Chờ duyệt một thao tác' : `Chờ duyệt: ${record.waitingTool}`
+  const said = record?.next ?? (record?.asks === true ? record.reply : undefined)
+  if (said !== undefined) return said
+
+  return record === undefined || record.current === '' ? 'Chờ câu trả lời của bạn' : `Đang dở: ${record.current}`
 }
 
 const RANK: Readonly<Record<SessionState, number>> = { waiting: 0, busy: 1, other: 2 }
@@ -41,7 +46,7 @@ export function buildRows(selfId: string, entries: readonly RegistryEntry[], rec
       const done = r?.done ?? 0
       const total = r?.total ?? 0
       const isAsking = r?.waiting === 'permission'
-      const state = stateOf(e.status, done, total, isAsking, r?.asks === true)
+      const state = stateOf(e.status, r)
       const isWaiting = state === 'waiting'
 
       return {
@@ -58,29 +63,10 @@ export function buildRows(selfId: string, entries: readonly RegistryEntry[], rec
         account: e.account ?? '',
         waitKind: isAsking ? ('permission' as const) : isWaiting ? ('answer' as const) : ('' as const),
         waitSince: isAsking ? (r?.waitingSince ?? e.statusSince) : isWaiting ? e.statusSince : 0,
+        waitFor: isWaiting ? waitForOf(r) : '',
       }
     })
     .sort(compare)
-}
-
-export function visibleRows(rows: readonly SessionRow[]): { shown: SessionRow[]; more: number } {
-  return { shown: rows.slice(0, MAX_ROWS), more: Math.max(0, rows.length - MAX_ROWS) }
-}
-
-function detailOf(row: SessionRow, now: number): string {
-  const since = row.state === 'waiting' ? row.waitSince : row.statusSince
-  const age = since > 0 ? ` ${formatDuration(now - since)}` : ''
-  if (row.state === 'waiting') return row.waitKind === 'permission' ? `chờ duyệt${age}` : `chờ bạn${age}`
-  if (row.state === 'busy') return row.current === '' ? 'đang chạy' : row.current
-  if (row.status === 'idle') return 'xong'
-
-  return `${row.status === '' ? '?' : row.status}${age}`
-}
-
-export function describeRow(row: SessionRow, now: number): RowText {
-  const progress = row.hasProgress && row.total > 0 ? `${row.done} / ${row.total}` : ''
-
-  return { name: row.account === '' ? row.name : `${row.account} ${row.name}`, progress, detail: detailOf(row, now) }
 }
 
 /** Sessions whose state was busy at the last poll and is waiting now (idle with work left, a question, or a permission dialog). The first poll (no `before`) is not news. */
@@ -88,11 +74,6 @@ export function newlyWaiting(before: ReadonlyMap<string, string> | undefined, ro
   if (before === undefined) return []
 
   return rows.filter(r => r.state === 'waiting' && before.get(r.sessionId) === 'busy')
-}
-
-/** A session's line in three columns that fill `width`, coloured separately by the pane. */
-export function layoutRow(text: RowText, width: number): { left: string; middle: string; right: string } {
-  return columns(text.name, text.detail, text.progress, width)
 }
 
 /** `/task-progress-tell <name> <text>`: the first word picks the session, the rest is the message. */
