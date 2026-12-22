@@ -1,9 +1,10 @@
 import type { EngineInterface } from 'claude-code'
 
-import type { Item, Resume, SessionRow } from '../types'
-import { withOwnDir } from './accounts'
+import type { AccountQuota, Item, Limit, Resume, SessionRow } from '../types'
+import { labelOf, withOwnDir } from './accounts'
 import type { Account } from './accounts'
 import { buildRows } from './overview'
+import { parseQuota, quotaRecord } from './quota'
 import { EMPTY_RESUME, parseRecord, parseRegistry, progressRecord } from './share'
 import type { ProgressRecord, RegistryEntry } from './share'
 
@@ -13,6 +14,8 @@ const RM_TIMEOUT_MS = 2000
 const MAX_SESSIONS = 30
 const STALE_RECORD_MS = 24 * 60 * 60 * 1000
 const EXTENSION = '.json'
+/** One per account directory, kept when its sessions end. Not a `.json` file: those are session records, and one without a live session is removed. */
+const QUOTA_FILE = 'account.quota'
 const MAX_REMOVALS_PER_POLL = 5
 const MISSING_DIRECTORY = 'ENOENT'
 
@@ -80,6 +83,46 @@ export async function publishProgress($: EngineInterface, items: ReadonlyArray<I
   } catch (error) {
     await logOnce($, 'could not publish progress', error)
   }
+}
+
+/** Keeps the account's quota windows as this session's last response reported them, for the panes of every account. */
+export async function publishQuota($: EngineInterface, limits: readonly Limit[]): Promise<void> {
+  if (limits.length === 0) return
+  try {
+    await $.fs.write(`${await configDir($)}/${PROGRESS_DIR}/${QUOTA_FILE}`, quotaRecord(limits, await $.clock.now()))
+  } catch (error) {
+    await logOnce($, 'could not publish the quota', error)
+  }
+}
+
+/** The last known quota of every account directory that has one. */
+export async function readQuotas($: EngineInterface, accounts: readonly Account[]): Promise<AccountQuota[]> {
+  const own = withOwnDir([], await configDir($))[0]?.dir ?? ''
+  const read = await Promise.all(
+    withOwnDir(accounts, own).map(async ({ dir, label }): Promise<AccountQuota[]> => {
+      const quota = parseQuota((await readText($, `${dir}/${PROGRESS_DIR}/${QUOTA_FILE}`)) ?? '')
+
+      return quota === undefined ? [] : [{ account: label, isOwn: dir === own, ...quota }]
+    }),
+  )
+
+  return read.flat()
+}
+
+/** This session's own name and account label, from Claude Code's registry; empty when it cannot be read. */
+export async function readOwnEntry($: EngineInterface, accounts: readonly Account[]): Promise<{ name: string; account: string }> {
+  try {
+    const root = await configDir($)
+    const id = await $.session.id()
+    for (const file of await listJson($, `${root}/${SESSIONS_DIR}`)) {
+      const entry = parseRegistry((await readText($, `${root}/${SESSIONS_DIR}/${file.name}`)) ?? '')
+      if (entry?.sessionId === id) return { name: entry.name, account: labelOf(accounts, root) }
+    }
+  } catch (error) {
+    await logOnce($, 'could not read the own session name', error)
+  }
+
+  return { name: '', account: '' }
 }
 
 /** Removes a record, the own one when the session ends. The file API cannot delete, so `rm -f` does. */

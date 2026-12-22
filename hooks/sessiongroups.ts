@@ -4,8 +4,10 @@ import { GAP, truncate } from './style'
 import type { Segment } from './style'
 
 export type GroupId = 'waiting' | 'busy' | 'finished'
+/** One line; `press` is the waiting session a press on it writes to. */
+export type SessionLine = { cells: Segment[]; press?: SessionRow }
 /** The other sessions in one state: how many there are, and the lines of those shown. */
-export type SessionGroup = { id: GroupId; title: string; count: number; lines: Segment[][] }
+export type SessionGroup = { id: GroupId; title: string; count: number; lines: SessionLine[] }
 
 const GROUP_OF: Readonly<Record<SessionState, GroupId>> = { waiting: 'waiting', busy: 'busy', other: 'finished' }
 const GROUPS: ReadonlyArray<{ id: GroupId; title: string; max: number }> = [
@@ -31,20 +33,20 @@ function nameLine(row: SessionRow, right: string, widths: Widths, tones: { name:
   ]
 }
 
-function linesOf(id: GroupId, row: SessionRow, now: number, widths: Widths): Segment[][] {
+function linesOf(id: GroupId, row: SessionRow, now: number, widths: Widths): SessionLine[] {
   if (id === 'waiting') {
     // a row kept in the session's state by an older version has no `waitFor` until the next poll
     const waitFor = row.waitFor ?? ''
 
     return [
-      nameLine(row, ageOf(row.waitSince, now), widths, { name: 'lamp', right: 'lamp' }, true),
-      [{ text: `${' '.repeat(widths.label)}${truncate(waitFor, Math.max(0, widths.full - widths.label))}`, tone: 'text' }],
+      { cells: nameLine(row, ageOf(row.waitSince, now), widths, { name: 'lamp', right: 'lamp' }, true), press: row },
+      { cells: [{ text: `${' '.repeat(widths.label)}${truncate(waitFor, Math.max(0, widths.full - widths.label))}`, tone: 'text' }] },
     ]
   }
-  if (id === 'busy') return [nameLine(row, row.hasProgress && row.total > 0 ? `${row.done} / ${row.total}` : '', widths, { name: 'muted', right: 'muted' })]
+  if (id === 'busy') return [{ cells: nameLine(row, row.hasProgress && row.total > 0 ? `${row.done} / ${row.total}` : '', widths, { name: 'muted', right: 'muted' }) }]
   const status = row.status === 'idle' ? '' : row.status === '' ? '?' : row.status
 
-  return [nameLine(row, [status, ageOf(row.statusSince, now)].filter(t => t !== '').join(' '), widths, { name: 'dim', right: 'dim' })]
+  return [{ cells: nameLine(row, [status, ageOf(row.statusSince, now)].filter(t => t !== '').join(' '), widths, { name: 'dim', right: 'dim' }) }]
 }
 
 /** The other sessions grouped by state, in the order the user needs them; a group without sessions is left out. */

@@ -43,6 +43,9 @@ export function readingsFromUsage(usage: unknown): Readings {
   return { context: fill, limits }
 }
 
+/** A window's name in the quota section. */
+export const columnName = (kind: Limit['kind']): string => COLUMN_NAMES[kind]
+
 /** Time until `resetsAt`, rounded up to whole minutes: `40m`, `2h10m`; undefined when missing, junk or past. */
 export function resetText(resetsAt: string | undefined, now: number): string | undefined {
   if (resetsAt === undefined) return undefined
@@ -57,10 +60,11 @@ export function resetText(resetsAt: string | undefined, now: number): string | u
 type Column = { name: string; percent: number; reset: string | undefined }
 
 /** The columns that fit `width`, the first always: a narrow pane drops the 7-day window, then the 5-hour one. */
-function columnsFor(readings: Readings, now: number, width: number): Column[] {
+function columnsFor(readings: Readings, now: number, width: number, account: string): Column[] {
+  const lead = account === '' ? '' : `${account} `
   const all: Column[] = [
     ...(readings.context === undefined ? [] : [{ name: 'Context', percent: readings.context, reset: undefined }]),
-    ...readings.limits.map(l => ({ name: COLUMN_NAMES[l.kind], percent: l.percent, reset: l.percent >= WARN_PERCENT ? resetText(l.resetsAt, now) : undefined })),
+    ...readings.limits.map(l => ({ name: `${lead}${COLUMN_NAMES[l.kind]}`, percent: l.percent, reset: l.percent >= WARN_PERCENT ? resetText(l.resetsAt, now) : undefined })),
   ]
   const fitting = Math.floor((width + GAP) / (MIN_COLUMN + GAP))
 
@@ -69,10 +73,11 @@ function columnsFor(readings: Readings, now: number, width: number): Column[] {
 
 /**
  * The quota section as rows of coloured pieces, one column per reading: its name and figure, a bar under them, and, when a hot
- * window reports it, the time until it resets. No rows without a reading.
+ * window reports it, the time until it resets. `account` labels the windows when
+ * other accounts are shown too. No rows without a reading.
  */
-export function quotaRows(readings: Readings, now: number, width: number): Segment[][] {
-  const shown = columnsFor(readings, now, width)
+export function quotaRows(readings: Readings, now: number, width: number, account = ''): Segment[][] {
+  const shown = columnsFor(readings, now, width, account)
   if (shown.length === 0) return []
   const base = Math.floor((width - GAP * (shown.length - 1)) / shown.length)
   // the last column takes the cells left by the division, so it ends at the edge

@@ -1,6 +1,6 @@
 {
   "name": "task-progress",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "Pane tracking the session's todo/task list with a progress bar and a citadel scene whose windows light as tasks finish",
   "types": "./types/index.d.ts",
   "userConfig": {
@@ -27,6 +27,12 @@
       "title": "Play a sound when another session starts waiting for you",
       "description": "Plays the same jingle once each time another session goes from busy to idle.",
       "default": false
+    },
+    "isWaitNotifyOn": {
+      "type": "boolean",
+      "title": "Say which session waits, and for what, in a desktop notification",
+      "description": "Adds the session's name and what it waits for to Claude Code's own notification, which names neither.",
+      "default": true
     },
     "isContextWarningOn": {
       "type": "boolean",

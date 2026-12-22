@@ -2,7 +2,8 @@ import type { SessionRow, SessionState } from '../types'
 import type { ProgressRecord, RegistryEntry } from './share'
 
 const INTERACTIVE = 'interactive'
-const ID_PREFIX = 8
+/** How much of a session id names it. */
+export const ID_PREFIX = 8
 
 const isFinished = (done: number, total: number): boolean => total > 0 && done >= total
 
@@ -16,14 +17,20 @@ function stateOf(status: string, record: ProgressRecord | undefined): SessionSta
   return record.asks === true || (record.next ?? '') !== '' || hasWorkLeft ? 'waiting' : 'other'
 }
 
+/** What an open permission dialog asks about; the tool's name when the record has it. */
+export const waitForPermission = (record: ProgressRecord): string => (record.waitingTool === undefined ? 'Chờ duyệt một thao tác' : `Chờ duyệt: ${record.waitingTool}`)
+
 /** What a waiting session waits for, in the best words its record has. */
 function waitForOf(record: ProgressRecord | undefined): string {
-  if (record?.waiting === 'permission') return record.waitingTool === undefined ? 'Chờ duyệt một thao tác' : `Chờ duyệt: ${record.waitingTool}`
+  if (record?.waiting === 'permission') return waitForPermission(record)
   const said = record?.next ?? (record?.asks === true ? record.reply : undefined)
   if (said !== undefined) return said
 
   return record === undefined || record.current === '' ? 'Chờ câu trả lời của bạn' : `Đang dở: ${record.current}`
 }
+
+/** What the session of this record waits for if it is idle now; '' when for nothing. */
+export const waitForWhenIdle = (record: ProgressRecord): string => (stateOf('idle', record) === 'waiting' ? waitForOf(record) : '')
 
 const RANK: Readonly<Record<SessionState, number>> = { waiting: 0, busy: 1, other: 2 }
 
@@ -76,11 +83,13 @@ export function newlyWaiting(before: ReadonlyMap<string, string> | undefined, ro
   return rows.filter(r => r.state === 'waiting' && before.get(r.sessionId) === 'busy')
 }
 
-/** `/task-progress-tell <name> <text>`: the first word picks the session, the rest is the message. */
+/** `/task-progress-tell <name> <text>`: the first word, or a name in double quotes, picks the session; the rest is the message. */
 export function parseTell(args: string): { query: string; text: string } | undefined {
-  const match = /^\s*(\S+)\s+(\S[\s\S]*?)\s*$/.exec(args)
+  const match = /^\s*(?:"([^"]+)"|(?!"[^"]+")(\S+))\s+(\S[\s\S]*?)\s*$/.exec(args)
+  if (match === null) return undefined
+  const [, quoted, word, text = ''] = match
 
-  return match === null ? undefined : { query: match[1] ?? '', text: match[2] ?? '' }
+  return { query: quoted ?? word ?? '', text }
 }
 
 /** One session whose name (or id) starts with `query`; an exact name wins over longer ones. */
