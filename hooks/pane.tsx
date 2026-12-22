@@ -3,12 +3,11 @@ import type { EngineInterface, RenderInput } from 'claude-code'
 
 import type { Activity, GaugeState, Item, PlanView, Repo, RoadmapPhase, SessionRow } from '../types'
 import { sessionBlock, stripLines } from './blocks'
-import { sceneCells } from './compositor'
 import { mark, present, summarize } from './helpers'
 import { EMPTY_ACTIVITY, describeDoing } from './activity'
 import { CARD_PADDING, DEFAULT_COLUMNS, STALE_CALLS } from './constants'
 import { formatGauges } from './gauges'
-import { CHROME_ROWS, DEFAULT_BODY_ROWS, MAX_SCENE_COLUMNS, litWindows, sceneLayout, stripRoom } from './layout'
+import { CHROME_ROWS, DEFAULT_BODY_ROWS, MAX_SCENE_COLUMNS, litWindows, stripRoom } from './layout'
 import { visibleRows } from './overview'
 import { currentPhase, mergePlans, phaseDoneCount } from './plan'
 import { MAX_LIST_ROWS, phaseLines, phaseNumber, shownFocus, taskLines, toneColor } from './planview'
@@ -16,6 +15,7 @@ import type { PlanLine } from './planview'
 import { roadmapLine, roadmapPhasesOf, roadmapProgress, roadmapRows } from './roadmap'
 import { timingText } from './progress'
 import { visibleRepos } from './repos'
+import { drawScene } from './scene'
 import { COLORS, barParts, truncate } from './style'
 import { WINDOWS } from './world'
 import { appliedPlans, moveFocus, toggleView } from './planstate'
@@ -72,23 +72,13 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
   const inner = Math.min(MAX_SCENE_COLUMNS, available)
   const gaugeSegments = gaugeState === null ? undefined : formatGauges(gaugeState.readings, now, inner)
   const bodyRows = e.props.scroll?.bodyRows ?? e.viewport?.rows ?? DEFAULT_BODY_ROWS
-  const Raster = e.surface === 'terminal' && 'Raster' in ui ? ui.Raster : undefined
-  const layout = Raster === undefined ? undefined : sceneLayout(available, bodyRows)
-  const scene =
-    Raster === undefined || layout === undefined ? null : (
-      <Raster
-        key="scene"
-        columns={layout.columns}
-        rows={layout.rows}
-        cells={sceneCells(layout.columns, layout.firstRow, layout.rows, litWindows(done, total, WINDOWS.length))}
-      />
-    )
+  const scene = await drawScene($, e, available, bodyRows, litWindows(done, total, WINDOWS.length))
 
   const sessions_ = sessionBlock(ui, shown, more, now, inner)
   const wanted = present(stripLines(ui, gaugeSegments, doing, shownRepos, inner))
-  const strip = wanted.slice(0, stripRoom(bodyRows, layout?.rows ?? 0, blockRows + toggleCount + roadmapCount, wanted.length))
+  const strip = wanted.slice(0, stripRoom(bodyRows, scene.rows, blockRows + toggleCount + roadmapCount, wanted.length))
   const stripBlock = <Box flexDirection="column">{strip}</Box>
-  const room = Math.max(1, bodyRows - CHROME_ROWS - (layout?.rows ?? 0) - blockRows - strip.length - toggleCount - roadmapCount)
+  const room = Math.max(1, bodyRows - CHROME_ROWS - scene.rows - blockRows - strip.length - toggleCount - roadmapCount)
   const shownItems = [
     ...items.filter(i => i.status === 'in_progress'),
     ...items.filter(i => i.status !== 'in_progress'),
@@ -119,13 +109,13 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
     <Box flexDirection="column">
       {stripBlock}
       {sessions_}
-      {roadmapRows(roadmap, roadmapProgress(roadmap, applied), Math.max(1, bodyRows - 5 - (layout?.rows ?? 0) - blockRows - strip.length), inner).map(drawLine)}
+      {roadmapRows(roadmap, roadmapProgress(roadmap, applied), Math.max(1, bodyRows - 5 - scene.rows - blockRows - strip.length), inner).map(drawLine)}
     </Box>
   )
   const current = plan === null ? 0 : currentPhase(plan)
   const focus = plan === null ? 0 : shownFocus(view.focus, view.pressedAt, now, current, plan.phases.length)
   // drawn: padding (2) + bar (1) + toggle row (1) + scene + sessions + strip; the header and the focus header are taken from this room
-  const planRoom = Math.max(1, bodyRows - 4 - (layout?.rows ?? 0) - blockRows - strip.length - roadmapCount)
+  const planRoom = Math.max(1, bodyRows - 4 - scene.rows - blockRows - strip.length - roadmapCount)
   const listRows = plan === null ? 0 : Math.max(1, Math.min(MAX_LIST_ROWS, plan.phases.length, planRoom - 5))
   const headerPrefix = `${planPercent}%  ${planDone}/${planTasks} · `
   // one phase named like the plan: the header and the phase row show the name already
@@ -166,7 +156,7 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
       backgroundColor={COLORS.card}
       height={height}
     >
-      {scene}
+      {scene.node}
       <Text>
         <Text color={barAccent}>{filled}</Text>
         <Text color={COLORS.track}>{rest}</Text>
