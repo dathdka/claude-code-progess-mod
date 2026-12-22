@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { RoadmapPhase } from '../types'
-import { parseRoadmap, roadmapLine, roadmapPaths, roadmapPhasesOf, roadmapProgress, roadmapRows } from './roadmap'
+import { parseRoadmap, roadmapPaths, roadmapPhasesOf, roadmapProgress, roadmapRows } from './roadmap'
 
 const ROADMAP = `# Roadmap — Cursed Treasure
 
@@ -54,21 +54,6 @@ test('only the first status table counts and rows are capped', () => {
   expect(phases?.some(p => p.name === 'X')).toBe(false)
 })
 
-test('the line shows every phase when it fits, else the count and the current phase', () => {
-  const phases = parseRoadmap(ROADMAP) ?? []
-  expect(roadmapLine(phases, 96)).toEqual({ text: 'Roadmap 2/9  ✔P0 ✔P1 ▶P2a ○P2b ○P3 ○P4 ○Gate ○P5 ○P6+', isDone: false })
-  expect(roadmapLine(phases, 30)).toEqual({ text: 'Roadmap 2/9 ▰▰▱▱▱▱▱▱ ▶ P2a', isDone: false })
-  expect(roadmapLine(phases, 14).text.length <= 14).toBe(true)
-})
-
-test('without an active phase the next one shows, and a finished roadmap says so', () => {
-  const next = [phase('A', 'done'), phase('B', 'pending')]
-  expect(roadmapLine(next, 20).text).toBe('Roadmap 1/2  ✔A ○B')
-  expect(roadmapLine(next, 12).text).toBe('Roadmap 1/2…')
-  const all = [phase('A', 'done')]
-  expect(roadmapLine(all, 40)).toEqual({ text: 'Roadmap 1/1  ✔A', isDone: true })
-})
-
 test('the roadmap is looked for beside each tracked plan, most recent first, then in the project', () => {
   expect(roadmapPaths(['/r/docs/plans/a.md', '/x/plans/b.md', '/r/docs/plans/c.md'], '/r')).toEqual([
     '/r/docs/plans/roadmap.md',
@@ -115,19 +100,19 @@ test('a phase takes the progress of the plans whose file name has its name as a 
 test('the roadmap view lists every phase with its mark, aligned name, goal and plan progress', () => {
   const phases = [phase('P0', 'done', 'Repo'), phase('P2a', 'active', 'Effect engine and items'), phase('Gate', 'pending', 'Fun test')]
   const lines = roadmapRows(phases, [undefined, { done: 13, total: 18 }, undefined], 10, 40)
-  expect(lines.map(l => l.text)).toEqual(['✔ P0    Repo', '▶ P2a   Effect engine and items  13/18', '○ Gate  Fun test'])
-  expect(lines.map(l => l.tone)).toEqual(['success', 'active', 'muted'])
+  expect(lines.map(l => l.text)).toEqual(['✓ P0    Repo', '● P2a   Effect engine and items  13 / 18', '  Gate  Fun test'])
+  expect(lines.map(l => l.tone)).toEqual(['dim', 'lamp', 'text'])
   expect(lines[1]?.isBold).toBe(true)
   const narrow = roadmapRows(phases, [undefined, { done: 13, total: 18 }, undefined], 10, 24)
-  expect(narrow[1]?.text).toBe('▶ P2a   Effect e…  13/18')
+  expect(narrow[1]?.text).toBe('● P2a   Effect…  13 / 18')
   expect(narrow.every(l => l.text.length <= 24)).toBe(true)
 })
 
 test('a roadmap longer than the rows scrolls to keep the current phase and counts the rest', () => {
   const phases = Array.from({ length: 9 }, (_, i) => phase(`P${i}`, i < 5 ? 'done' : i === 5 ? 'active' : 'pending', 'g'))
   const texts = roadmapRows(phases, [], 5, 40).map(l => l.text)
-  expect(texts).toEqual(['↑ 4', '✔ P4  g', '▶ P5  g', '○ P6  g', '… +2'])
-  expect(roadmapRows(phases, [], 2, 40).map(l => l.text)).toEqual(['▶ P5  g', '○ P6  g'])
+  expect(texts).toEqual(['  ↑ 4 mục', '✓ P4  g', '● P5  g', '  P6  g', '  ↓ 2 mục'])
+  expect(roadmapRows(phases, [], 2, 40).map(l => l.text)).toEqual(['● P5  g', '  P6  g'])
   expect(roadmapRows(phases, [], 9, 40).length).toBe(9)
-  expect(roadmapRows(phases, [], 3, 40).map(l => l.text)).toEqual(['↑ 5', '▶ P5  g', '… +3'])
+  expect(roadmapRows(phases, [], 3, 40).map(l => l.text)).toEqual(['  ↑ 5 mục', '● P5  g', '  ↓ 3 mục'])
 })

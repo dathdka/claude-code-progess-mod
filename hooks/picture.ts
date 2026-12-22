@@ -5,6 +5,9 @@ const PICTURE_ASPECT = 5 / 2
 const PICTURE_DIR = 'assets/citadel'
 /** Below this the castle is too small to read. */
 const MIN_PICTURE_ROWS = 6
+/** A tall pane lets the picture grow past the cell-art scene, so it still reaches both edges of a wide pane, while this many rows stay for the rest. */
+const MAX_PICTURE_ROWS = 20
+const ROOMY_INFO_ROWS = 28
 /** Cell width over height when the terminal does not say. */
 const DEFAULT_CELL_RATIO = 1 / 2
 /** Terminals that draw a PNG they are given the path of. */
@@ -18,11 +21,11 @@ export function hasPictures({ term, tmux, ssh }: TerminalEnv): boolean {
   return term !== undefined && PICTURE_TERMS.includes(term) && !tmux && !ssh
 }
 
-/** The picture's size in cells, its shape kept: a terminal stretches a picture to its box. Never taller than the cell-art scene, so the rows left for tasks are the same. Undefined when the pane is too small. */
+/** The picture's size in cells, its shape kept: a terminal stretches a picture to its box. Taller than the cell-art scene only where the pane has rows to spare. Undefined when the pane is too small. */
 export function pictureLayout(innerColumns: number, bodyRows: number, cell: CellPixels | undefined): { columns: number; rows: number } | undefined {
   const cellRatio = cell !== undefined && cell.width > 0 && cell.height > 0 ? cell.width / cell.height : DEFAULT_CELL_RATIO
   const rowsPerColumn = cellRatio / PICTURE_ASPECT
-  const maxRows = Math.min(MAX_SCENE_ROWS, bodyRows - INFO_ROWS)
+  const maxRows = Math.max(Math.min(MAX_SCENE_ROWS, bodyRows - INFO_ROWS), Math.min(MAX_PICTURE_ROWS, bodyRows - ROOMY_INFO_ROWS))
   const columns = Math.min(MAX_SCENE_COLUMNS, innerColumns, Math.floor(maxRows / rowsPerColumn))
   const rows = Math.round(columns * rowsPerColumn)
 

@@ -1,5 +1,5 @@
 import type { Repo, RepoStatus } from '../types'
-import { truncate } from './style'
+import { columns } from './style'
 
 /** Repositories tracked at once; the least recently edited one is dropped for a seventh. */
 export const MAX_TRACKED = 6
@@ -9,7 +9,6 @@ const SHOWN_WHEN_MORE = 2
 /** A repository whose status fails this many polls in a row is dropped. */
 export const MAX_FAILURES = 3
 const CACHE_MAX = 200
-const MIN_BRANCH = 4
 const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g
 
 export type RootCache = ReadonlyMap<string, string>
@@ -75,20 +74,13 @@ const cutMiddle = (text: string, width: number): string => {
   return `${text.slice(0, Math.ceil(keep / 2))}…${tail > 0 ? text.slice(-tail) : ''}`
 }
 
-/** The pieces of one repository line, `⎇ name  branch  detail`, fitted to `width`: the branch is cut in the middle first, the name only as a last resort. */
-export function repoLine(name: string, status: RepoStatus, width: number): { name: string; branch: string; detail: string } {
-  const detail = [status.changed === 0 ? '✓' : `●${status.changed}`, status.ahead > 0 ? `↑${status.ahead}` : '', status.behind > 0 ? `↓${status.behind}` : '']
+/** One repository's line in three columns: its name, its branch (cut in the middle, both ends tell branches apart), and its state. */
+export function repoLine(name: string, status: RepoStatus, width: number): { left: string; middle: string; right: string } {
+  const state = [status.changed === 0 ? 'sạch' : `${status.changed} đổi`, status.ahead > 0 ? `↑${status.ahead}` : '', status.behind > 0 ? `↓${status.behind}` : '']
     .filter(part => part !== '')
     .join(' ')
-  const frame = '⎇ '.length + '  '.length + '  '.length + detail.length
-  let room = width - frame - name.length
-  let shownName = name
-  if (room < MIN_BRANCH) {
-    shownName = truncate(name, Math.max(1, name.length + room - MIN_BRANCH))
-    room = MIN_BRANCH
-  }
 
-  return { name: shownName, branch: cutMiddle(status.branch, room), detail }
+  return columns(name, status.branch, state, width, cutMiddle)
 }
 
 /** Remembers a directory's repository root; the oldest entries beyond 200 are forgotten. */

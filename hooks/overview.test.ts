@@ -103,25 +103,23 @@ test('at most five rows are shown and the rest are counted', () => {
 
 test('a waiting row says how long, a busy row says what it does', () => {
   const waiting = describeRow(row({ state: 'waiting', status: 'idle', statusSince: 10 * MIN, waitKind: 'answer', waitSince: 10 * MIN }), 14 * MIN)
-  expect(waiting).toEqual({ mark: '◆', name: 'alpha', progress: '▰▰▱▱▱▱ 1/3', detail: 'chờ bạn 4m' })
+  expect(waiting).toEqual({ name: 'alpha', progress: '1 / 3', detail: 'chờ bạn 4m' })
   const busy = describeRow(row({}), 0)
-  expect(busy.mark).toBe('▶')
   expect(busy.detail).toBe('doing it')
-  expect(describeRow(row({ current: '' }), 0).detail).toBe('busy')
+  expect(describeRow(row({ current: '' }), 0).detail).toBe('đang chạy')
 })
 
 test('a finished idle session reads xong; an unknown status shows its word and age', () => {
   const finished = describeRow(row({ state: 'other', status: 'idle', done: 3, total: 3, statusSince: 0 }), 0)
   expect(finished.detail).toBe('xong')
-  expect(finished.progress).toBe('▰▰▰▰▰▰ 3/3')
+  expect(finished.progress).toBe('3 / 3')
   const odd = describeRow(row({ state: 'other', status: 'dreaming', statusSince: 5 * MIN, hasProgress: false, total: 0, done: 0 }), 8 * MIN)
-  expect(odd.mark).toBe('·')
   expect(odd.detail).toBe('dreaming 3m')
   expect(odd.progress).toBe('')
 })
 
-test('a session with a record but no tasks says so', () => {
-  expect(describeRow(row({ done: 0, total: 0 }), 0).progress).toBe('no tasks')
+test('a session with a record but no tasks shows no count', () => {
+  expect(describeRow(row({ done: 0, total: 0 }), 0).progress).toBe('')
 })
 
 test('only a session that went from busy to idle is newly waiting, never on the first poll', () => {
@@ -132,13 +130,10 @@ test('only a session that went from busy to idle is newly waiting, never on the 
   expect(newlyWaiting(new Map(), now)).toEqual([])
 })
 
-test('a row is laid out in aligned columns and the detail is cut to the width', () => {
-  const text = { mark: '◆', name: 'alpha', progress: '▰▰▱▱▱▱ 2/5', detail: 'chờ bạn 4m' }
-  expect(layoutRow(text, 60)).toEqual({ head: '◆ alpha         ', progress: '▰▰▱▱▱▱ 2/5  ', detail: 'chờ bạn 4m' })
-  expect(layoutRow(text, 40).detail).toBe('chờ bạn 4m')
-  expect(layoutRow(text, 36).detail).toBe('chờ b…')
-  expect(layoutRow(text, 10).detail).toBe('')
-  expect(layoutRow({ ...text, name: 'a-very-long-session-name' }, 60).head.length).toBe(16)
+test('a row is laid out in three columns that fill the width', () => {
+  const text = { name: 'alpha', progress: '2 / 5', detail: 'chờ bạn 4m' }
+  expect(layoutRow(text, 56)).toEqual({ left: 'alpha'.padEnd(18), middle: 'chờ bạn 4m'.padEnd(31), right: '  2 / 5' })
+  expect(layoutRow({ ...text, name: 'a-very-long-session-name' }, 56).left).toBe('a-very-long-ses…  ')
 })
 
 test('a tell command is a name prefix, then the message', () => {
@@ -202,6 +197,6 @@ test('an idle session waits only for a question or unfinished tasks', () => {
 
 test('a row shows its account label and says chờ duyệt for a permission ask', () => {
   const text = describeRow(row({ name: 'alpha', account: 'B', state: 'waiting', waitKind: 'permission', waitSince: 0, statusSince: 0 }), 0)
-  expect(text.name).toBe('B·alpha')
+  expect(text.name).toBe('B alpha')
   expect(text.detail).toBe('chờ duyệt')
 })

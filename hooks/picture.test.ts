@@ -26,7 +26,7 @@ function mountPane($: Engine, props: Record<string, unknown> = {}, surface = 'te
     plugin: 'task-progress',
     surface,
     component: 'Pane',
-    props: { title: 'Task progress', isFocused: true, placement: 'dock', bodyColumns: 62, scroll: { bodyRows: 40 }, ...props },
+    props: { title: 'Task progress', isFocused: true, placement: 'dock', bodyColumns: 60, scroll: { bodyRows: 40 }, ...props },
     requestId: 'task-progress',
   } as never)
 }
@@ -42,17 +42,23 @@ test('pictures need ghostty or kitty, on this machine and outside tmux', () => {
 
 test('the picture keeps its 5:2 shape in the cells of the terminal', () => {
   expect(pictureLayout(60, 40, CELL)).toEqual({ columns: 60, rows: 12 })
-  expect(pictureLayout(140, 60, CELL)).toEqual({ columns: 80, rows: 16 })
+  expect(pictureLayout(140, 44, CELL)).toEqual({ columns: 80, rows: 16 })
   expect(pictureLayout(60, 40, { width: 12, height: 20 })).toEqual({ columns: 60, rows: 14 })
   expect(pictureLayout(60, 40, undefined)).toEqual({ columns: 60, rows: 12 })
   expect(pictureLayout(60, 40, { width: 0, height: 0 })).toEqual({ columns: 60, rows: 12 })
 })
 
-test('the picture is never taller than the cell-art scene, so the pane keeps its rows for tasks', () => {
+test('a tall pane lets the picture reach both edges of a wide one', () => {
+  expect(pictureLayout(96, 48, CELL)).toEqual({ columns: 96, rows: 19 })
+  expect(pictureLayout(140, 60, CELL)).toEqual({ columns: 96, rows: 19 })
+})
+
+test('the picture is taller than the cell-art scene only when 28 rows stay for the rest', () => {
   for (const width of [8, 10, 12, 16]) {
     for (let bodyRows = 23; bodyRows <= 60; bodyRows += 1) {
       const picture = pictureLayout(96, bodyRows, { width, height: 20 })
-      expect((picture?.rows ?? 0) <= (sceneLayout(96, bodyRows)?.rows ?? 0)).toBe(true)
+      const rows = picture?.rows ?? 0
+      expect(rows <= (sceneLayout(96, bodyRows)?.rows ?? 0) || bodyRows - rows >= 28).toBe(true)
     }
   }
 })

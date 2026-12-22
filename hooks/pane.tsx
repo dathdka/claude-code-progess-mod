@@ -1,24 +1,26 @@
 import { atom, read } from 'claude-code'
 import type { EngineInterface, RenderInput } from 'claude-code'
 
-import type { Activity, GaugeState, Item, PlanView, Repo, RoadmapPhase, SessionRow } from '../types'
-import { sessionBlock, stripLines } from './blocks'
-import { mark, present, summarize } from './helpers'
-import { EMPTY_ACTIVITY, describeDoing } from './activity'
-import { CARD_PADDING, DEFAULT_COLUMNS, STALE_CALLS } from './constants'
+import type { Activity, GaugeState, Item, Plan, PlanView, Repo, RoadmapPhase, SessionRow } from '../types'
+import { EMPTY_ACTIVITY, agentsText } from './activity'
+import { listLines, sessionLines, stripLines } from './blocks'
+import { DEFAULT_COLUMNS, SIDE_PADDING, STALE_CALLS } from './constants'
 import { formatGauges } from './gauges'
-import { CHROME_ROWS, DEFAULT_BODY_ROWS, MAX_SCENE_COLUMNS, litWindows, stripRoom } from './layout'
+import { summarize } from './helpers'
+import { CHROME_ROWS, DEFAULT_BODY_ROWS, MAX_SCENE_COLUMNS, litWindows, shareRows } from './layout'
 import { visibleRows } from './overview'
 import { currentPhase, mergePlans, phaseDoneCount } from './plan'
-import { MAX_LIST_ROWS, phaseLines, phaseNumber, shownFocus, taskLines, toneColor } from './planview'
-import type { PlanLine } from './planview'
-import { roadmapLine, roadmapPhasesOf, roadmapProgress, roadmapRows } from './roadmap'
+import { appliedPlans, openPhase, showView } from './planstate'
+import { planLines, shownFocus } from './planview'
 import { timingText } from './progress'
+import { replyBlock } from './reply'
 import { visibleRepos } from './repos'
+import { roadmapPhasesOf, roadmapProgress, roadmapRows } from './roadmap'
 import { drawScene } from './scene'
-import { COLORS, barParts, truncate } from './style'
+import { COLORS, GAP, barParts, truncate } from './style'
+import type { PaneLine } from './style'
+import { taskListLines } from './tasklist'
 import { WINDOWS } from './world'
-import { appliedPlans, moveFocus, toggleView } from './planstate'
 
 const activity = atom({ plugin: 'task-progress', key: 'activity' } as const, EMPTY_ACTIVITY as Activity)
 const finishedAt = atom({ plugin: 'task-progress', key: 'finishedAt' } as const, 0)
@@ -33,182 +35,148 @@ const todos = atom({ plugin: 'task-progress', key: 'todos' } as const, [] as Ite
 const viewAtom = atom({ plugin: 'task-progress', key: 'planView' } as const, { view: 'todo', focus: null, pressedAt: 0 } as PlanView)
 
 export const PANE = 'task-progress'
-/** The focus header row besides the phase number and name: a space, a space, `[ ‹ ]`, a space and `[ › ]`. */
-const FOCUS_ROW_FIXED = 1 + 1 + 5 + 1 + 5
+const TAB_LABELS: Readonly<Record<PlanView['view'], string>> = { todo: 'Việc', plan: 'Plan', roadmap: 'Roadmap' }
+const NO_TASKS: readonly PaneLine[] = [
+  { text: 'Chưa có việc nào.', tone: 'text', isBold: false },
+  { text: 'Claude lập kế hoạch thì việc hiện ở đây.', tone: 'dim', isBold: false },
+]
 
-/** The pane's drawing. */
-export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
-  const ui = $.ui.resolve(e)
-  const { Box, Button, Text } = ui
-  const items = [...(await read($, todos)), ...(await read($, tasks))]
-  const { done, total, percent } = summarize(items)
-  const now = await $.clock.now()
+type Ui = ReturnType<EngineInterface['ui']['resolve']>
+/** One view's content: the header's count and note, and its list for a number of rows. */
+type View = { id: PlanView['view']; done: number; total: number; note: string; isWarning: boolean; draw: (rows: number) => PaneLine[] }
+
+/** The task list's view; the note is the estimate and the subagents at work, or a warning when the list looks forgotten. */
+async function taskView($: EngineInterface, items: readonly Item[], now: number, width: number): Promise<View> {
+  const { done, total } = summarize([...items])
   const started = await read($, startedAt)
   const finished = await read($, finishedAt)
-  const elapsed = started === 0 ? 0 : (finished || now) - started
-  const timing = timingText(elapsed, done, total, finished !== 0)
   const idle = await read($, idleCalls)
-  const isStale = idle >= STALE_CALLS && items.some(i => i.status === 'in_progress')
-  const { shown, more } = visibleRows(await read($, sessions))
-  const blockRows = shown.length + (more > 0 ? 1 : 0)
+  const isWarning = idle >= STALE_CALLS && items.some(i => i.status === 'in_progress')
+  const timing = timingText(started === 0 ? 0 : (finished || now) - started, done, total, finished !== 0)
+  const note = isWarning ? `${idle} lệnh chưa cập nhật` : [timing, agentsText(await read($, activity), now)].filter(t => t !== '').join(', ')
 
-  const doing = describeDoing(await read($, activity), now)
-  const shownRepos = visibleRepos(await read($, repos))
-  const gaugeState = await read($, gauges)
+  return { id: 'todo', done, total, note, isWarning, draw: rows => (total === 0 ? NO_TASKS.slice(0, rows).map(l => ({ ...l, text: truncate(l.text, width) })) : taskListLines(items, rows, width)) }
+}
+
+function planView(plan: Plan, view: PlanView, now: number, width: number): View {
+  const current = currentPhase(plan)
+  const focus = shownFocus(view.focus, view.pressedAt, now, current, plan.phases.length)
+
+  return {
+    id: 'plan',
+    done: plan.phases.reduce((sum, p) => sum + phaseDoneCount(p), 0),
+    total: plan.phases.reduce((sum, p) => sum + p.tasks.length, 0),
+    note: plan.title,
+    isWarning: false,
+    draw: rows => planLines(plan, focus, current, rows, width),
+  }
+}
+
+/** The views there are, the task list always first. */
+async function viewsOf($: EngineInterface, items: readonly Item[], now: number, width: number): Promise<View[]> {
   const applied = await appliedPlans($)
   const plan = mergePlans(applied)
-  const view = await read($, viewAtom)
-  const isPlanView = plan !== null && view.view === 'plan'
-  const planTasks = plan === null ? 0 : plan.phases.reduce((sum, p) => sum + p.tasks.length, 0)
-  const planDone = plan === null ? 0 : plan.phases.reduce((sum, p) => sum + phaseDoneCount(p), 0)
-  const planPercent = planTasks === 0 ? 0 : Math.round((planDone / planTasks) * 100)
   const roadmap = roadmapPhasesOf(await read($, roadmapAtom))
-  const roadmapCount = roadmap.length === 0 ? 0 : 1
-  const isRoadmapView = roadmapCount === 1 && view.view === 'roadmap'
-  const roadmapPercent = roadmapCount === 0 ? 0 : Math.round((roadmap.filter(p => p.status === 'done').length / roadmap.length) * 100)
-  const toggleCount = plan !== null || roadmapCount === 1 ? 1 : 0
+  const roadmapView: View = {
+    id: 'roadmap',
+    done: roadmap.filter(p => p.status === 'done').length,
+    total: roadmap.length,
+    note: '',
+    isWarning: false,
+    draw: rows => roadmapRows(roadmap, roadmapProgress(roadmap, applied), rows, width),
+  }
 
-  const available = Math.max(1, (e.props.bodyColumns ?? DEFAULT_COLUMNS + 2 * CARD_PADDING) - 2 * CARD_PADDING)
-  const inner = Math.min(MAX_SCENE_COLUMNS, available)
-  const gaugeSegments = gaugeState === null ? undefined : formatGauges(gaugeState.readings, now, inner)
-  const bodyRows = e.props.scroll?.bodyRows ?? e.viewport?.rows ?? DEFAULT_BODY_ROWS
-  const scene = await drawScene($, e, available, bodyRows, litWindows(done, total, WINDOWS.length))
+  return [await taskView($, items, now, width), ...(plan === null ? [] : [planView(plan, await read($, viewAtom), now, width)]), ...(roadmap.length === 0 ? [] : [roadmapView])]
+}
 
-  const sessions_ = sessionBlock(ui, shown, more, now, inner)
-  const wanted = present(stripLines(ui, gaugeSegments, doing, shownRepos, inner))
-  const strip = wanted.slice(0, stripRoom(bodyRows, scene.rows, blockRows + toggleCount + roadmapCount, wanted.length))
-  const stripBlock = <Box flexDirection="column">{strip}</Box>
-  const room = Math.max(1, bodyRows - CHROME_ROWS - scene.rows - blockRows - strip.length - toggleCount - roadmapCount)
-  const shownItems = [
-    ...items.filter(i => i.status === 'in_progress'),
-    ...items.filter(i => i.status !== 'in_progress'),
-  ].slice(0, room)
-  const barPercent = isRoadmapView ? roadmapPercent : isPlanView ? planPercent : percent
-  const { filled, rest } = barParts(barPercent, inner)
-  const barAccent = barPercent === 100 ? COLORS.success : COLORS.accent
-  const accent = percent === 100 ? COLORS.success : COLORS.accent
-  const height = e.viewport?.rows === undefined ? undefined : Math.max(1, e.viewport.rows - 1)
-
-  const drawLine = (line: PlanLine) => (
-    <Text bold={line.isBold} color={toneColor(line.tone)}>
-      {line.text}
-    </Text>
-  )
-  const roadmapShown = roadmapCount === 0 ? undefined : roadmapLine(roadmap, inner)
-  const roadmapRow = roadmapShown === undefined ? null : <Text color={roadmapShown.isDone ? COLORS.success : COLORS.accent}>{roadmapShown.text}</Text>
-  const toggleRow =
-    toggleCount === 0 ? null : (
-      <Box>
-        {plan !== null && <Button key="plan-toggle" label={isPlanView ? 'Todo' : 'Plan'} onPress={() => toggleView($, 'plan')} />}
-        {plan !== null && roadmapCount === 1 && <Text> </Text>}
-        {roadmapCount === 1 && <Button key="roadmap-toggle" label={isRoadmapView ? 'Todo' : 'Roadmap'} onPress={() => toggleView($, 'roadmap')} />}
-      </Box>
-    )
-  // drawn besides the rows: padding (2) + bar (1) + roadmap line (1) + buttons (1) + scene + strip + sessions
-  const roadmapBlock = !isRoadmapView ? null : (
-    <Box flexDirection="column">
-      {stripBlock}
-      {sessions_}
-      {roadmapRows(roadmap, roadmapProgress(roadmap, applied), Math.max(1, bodyRows - 5 - scene.rows - blockRows - strip.length), inner).map(drawLine)}
-    </Box>
-  )
-  const current = plan === null ? 0 : currentPhase(plan)
-  const focus = plan === null ? 0 : shownFocus(view.focus, view.pressedAt, now, current, plan.phases.length)
-  // drawn: padding (2) + bar (1) + toggle row (1) + scene + sessions + strip; the header and the focus header are taken from this room
-  const planRoom = Math.max(1, bodyRows - 4 - scene.rows - blockRows - strip.length - roadmapCount)
-  const listRows = plan === null ? 0 : Math.max(1, Math.min(MAX_LIST_ROWS, plan.phases.length, planRoom - 5))
-  const headerPrefix = `${planPercent}%  ${planDone}/${planTasks} · `
-  // one phase named like the plan: the header and the phase row show the name already
-  const isTitlePhase = plan !== null && plan.phases.length === 1 && plan.phases[0]?.name === plan.title
-  const planBlock =
-    plan === null ? null : (
-      <Box flexDirection="column">
-        <Text>
-          <Text bold color={barAccent}>
-            {planPercent}%
-          </Text>
-          <Text color={COLORS.muted}>
-            {'  '}
-            {planDone}/{planTasks} · {truncate(plan.title, Math.max(1, inner - headerPrefix.length))}
-          </Text>
-        </Text>
-        {stripBlock}
-        {sessions_}
-        {phaseLines(plan, focus, current, listRows, inner).map(drawLine)}
-        <Box>
-          <Text color={COLORS.accent}>
-            {phaseNumber(focus)}
-            {isTitlePhase ? '' : ` ${truncate(plan.phases[focus]?.name ?? '', Math.max(1, inner - phaseNumber(focus).length - FOCUS_ROW_FIXED))}`}{' '}
-          </Text>
-          <Button key="plan-prev" label="‹" onPress={() => moveFocus($, -1)} />
-          <Text> </Text>
-          <Button key="plan-next" label="›" onPress={() => moveFocus($, 1)} />
-        </Box>
-        {taskLines(plan, focus, Math.max(1, planRoom - 2 - listRows), inner).map(drawLine)}
-      </Box>
-    )
+/** The line under the bar: the open view's count and note, and the tabs at the right edge when there is more than one view. */
+function headerRow($: EngineInterface, ui: Ui, views: readonly View[], open: View, width: number) {
+  const { Box, Button, Text } = ui
+  const tabs = views.length < 2 ? [] : views
+  const tabsWidth = tabs.reduce((sum, v) => sum + TAB_LABELS[v.id].length + GAP, 0)
+  const count = open.total === 0 ? '' : `${open.done} / ${open.total}`
+  const noteRoom = width - count.length - GAP - tabsWidth
 
   return (
-    <Box
-      flexDirection="column"
-      paddingX={CARD_PADDING}
-      paddingY={CARD_PADDING}
-      backgroundColor={COLORS.card}
-      height={height}
-    >
-      {scene.node}
-      <Text>
-        <Text color={barAccent}>{filled}</Text>
-        <Text color={COLORS.track}>{rest}</Text>
+    <Box width={width} justifyContent="space-between" marginY={1} flexShrink={0}>
+      <Text wrap="truncate-end">
+        <Text bold color={COLORS.text}>
+          {count}
+        </Text>
+        {open.note !== '' && noteRoom > 1 && <Text color={open.isWarning ? COLORS.warn : COLORS.muted}>{`${' '.repeat(GAP)}${truncate(open.note, noteRoom)}`}</Text>}
       </Text>
-      {roadmapRow}
-      {toggleRow}
-      {isRoadmapView ? roadmapBlock : isPlanView ? planBlock : total === 0 ? (
-        <Box flexDirection="column">
-          <Text color={COLORS.muted}>No tasks yet. They appear when Claude plans work.</Text>
-          {stripBlock}
-          {sessions_}
-        </Box>
-      ) : (
-        <Box flexDirection="column">
-          <Text>
-            <Text bold color={accent}>
-              {percent}%
-            </Text>
-            <Text color={COLORS.muted}>
-              {'  '}
-              {done}/{total} tasks
-            </Text>
-          </Text>
-          {timing !== '' && <Text color={COLORS.muted}>{timing}</Text>}
-          {isStale && <Text color={COLORS.warn}>⚠ no update for {idle} tool calls</Text>}
-          {stripBlock}
-          {sessions_}
-          <Text> </Text>
-          {shownItems.map(i => (
-            <Text>
-              <Text color={i.status === 'completed' ? COLORS.success : COLORS.muted}>
-                {mark(i.status)}{' '}
+      {tabs.length > 0 && (
+        <Box gap={GAP} flexShrink={0}>
+          {tabs.map(v => (
+            <Button key={`tab-${v.id}`} plain label={TAB_LABELS[v.id]} onPress={() => showView($, v.id)}>
+              <Text bold={v.id === open.id} color={v.id === open.id ? COLORS.lamp : COLORS.dim}>
+                {TAB_LABELS[v.id]}
               </Text>
-              <Text
-                bold={i.status === 'in_progress'}
-                color={
-                  i.status === 'in_progress'
-                    ? COLORS.active
-                    : i.status === 'completed'
-                      ? COLORS.doneText
-                      : COLORS.text
-                }
-              >
-                {truncate(i.label, inner - 2)}
-              </Text>
-            </Text>
+            </Button>
           ))}
-          {items.length > shownItems.length && (
-            <Text color={COLORS.muted}>… +{items.length - shownItems.length} more</Text>
-          )}
         </Box>
       )}
+    </Box>
+  )
+}
+
+/** Lines at the pane's bottom with a blank row above them; nothing when there are none. */
+function bottomBlock(ui: Ui, lines: ReturnType<typeof stripLines>) {
+  const { Box } = ui
+
+  return lines.length === 0 ? null : (
+    <Box flexDirection="column" marginTop={1} flexShrink={0}>
+      {lines}
+    </Box>
+  )
+}
+
+/** The pane's drawing: the scene, a thin bar, one header line, the open view's list, and at the bottom the sessions, repositories, gauges and reply field. */
+export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
+  const ui = $.ui.resolve(e)
+  const { Box, Text } = ui
+  const now = await $.clock.now()
+  const items = [...(await read($, todos)), ...(await read($, tasks))]
+  const available = Math.max(1, e.props.bodyColumns ?? DEFAULT_COLUMNS)
+  const inner = Math.max(1, Math.min(MAX_SCENE_COLUMNS, available) - 2 * SIDE_PADDING)
+  const bodyRows = e.props.scroll?.bodyRows ?? e.viewport?.rows ?? DEFAULT_BODY_ROWS
+
+  const views = await viewsOf($, items, now, inner)
+  const wantedView = (await read($, viewAtom)).view
+  const open = views.find(v => v.id === wantedView) ?? (views[0] as View)
+  const { done, total } = summarize(items)
+  const scene = await drawScene($, e, available, bodyRows, litWindows(done, total, WINDOWS.length))
+  // without a scene a blank row keeps the bar off the pane's edge
+  const topRows = scene.rows === 0 ? 1 : 0
+
+  const gaugeState = await read($, gauges)
+  const { shown, more } = visibleRows(await read($, sessions))
+  const sessionRows = sessionLines(ui, shown, more, now, inner)
+  const strip = stripLines(ui, gaugeState === null ? undefined : formatGauges(gaugeState.readings, now, inner), visibleRepos(await read($, repos)), inner)
+  const share = shareRows(bodyRows - scene.rows - topRows - CHROME_ROWS, { tasks: open.draw(Number.MAX_SAFE_INTEGER).length, sessions: sessionRows.length, strip: strip.length })
+  const { filled, rest } = barParts(open.total === 0 ? 0 : (open.done / open.total) * 100, inner)
+  // the rows the pane shows, not the window's: a taller drawing would have its bottom cut off
+  const height = e.props.scroll?.bodyRows
+
+  return (
+    <Box flexDirection="column" backgroundColor={COLORS.card} height={height}>
+      {scene.node}
+      <Box flexDirection="column" flexGrow={1} paddingX={SIDE_PADDING} paddingTop={topRows} paddingBottom={1}>
+        <Text>
+          <Text color={COLORS.lamp}>{filled}</Text>
+          <Text color={COLORS.track}>{rest}</Text>
+        </Text>
+        {headerRow($, ui, views, open, inner)}
+        {/* the reply field grows while a long reply is typed: the list then loses its last rows, never one in the middle */}
+        <Box flexDirection="column" flexGrow={1} flexShrink={1} overflow="hidden">
+          <Box flexDirection="column" flexShrink={0}>
+            {listLines(ui, open.draw(share.tasks), index => openPhase($, index))}
+          </Box>
+        </Box>
+        {bottomBlock(ui, sessionRows.slice(0, share.sessions))}
+        {bottomBlock(ui, strip.slice(0, share.strip))}
+        {await replyBlock($, ui, share.reply, inner)}
+      </Box>
     </Box>
   )
 }

@@ -76,13 +76,12 @@ test('the pane shows the progress header and the in-progress item', async ($, on
     requestId: 'task-progress',
   })
 
-  expect(await ui.find({ type: 'Text', text: /50%/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /1\/2 tasks/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /1 \/ 2/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /second/ })).toBeDefined()
   await ui.unmount()
 })
 
-test('the pane header shows elapsed time and an estimate', async ($, on) => {
+test('the pane header shows an estimate of the time left', async ($, on) => {
   const clock = mock.clock(on, { now: 1_700_000_000_000 })
   on('ui.status', () => ({ value: undefined }))
   on('tool.call', { tool: 'TodoWrite' }, () => ({
@@ -110,7 +109,7 @@ test('the pane header shows elapsed time and an estimate', async ($, on) => {
     requestId: 'task-progress',
   })
 
-  expect(await ui.find({ type: 'Text', text: /^10m · ~10m left$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^ +còn khoảng 10m$/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -193,7 +192,7 @@ test('a narrow pane crops the scene around the centre, a short one crops its top
     plugin: 'task-progress',
     surface: 'terminal',
     component: 'Pane',
-    props: { ...PANE_PROPS, bodyColumns: 71, scroll: { bodyRows: 35 } } as never,
+    props: { ...PANE_PROPS, bodyColumns: 69, scroll: { bodyRows: 35 } } as never,
     requestId: 'task-progress',
   })
   expect((await narrow.find({ type: 'Raster' }))?.props.cells).toBe(sceneCells(69, 0, 16, 0))
@@ -231,7 +230,7 @@ test('a pane that reports no height counts as 40 rows, and only a terminal gets 
     requestId: 'task-progress',
   })
   expect(await desktop.find({ type: 'Raster' })).toBeUndefined()
-  expect(await desktop.find({ type: 'Text', text: /No tasks yet/ })).toBeDefined()
+  expect(await desktop.find({ type: 'Text', text: /Chưa có việc nào/ })).toBeDefined()
   await desktop.unmount()
 })
 
@@ -242,7 +241,7 @@ test('a pane too small for the scene shows the text layout alone', async ($, on)
   await $.tool.call({ tool: 'TodoWrite', todos: [...HALF_DONE] })
   for (const props of [
     { bodyColumns: 98, scroll: { bodyRows: 22 } },
-    { bodyColumns: 17, scroll: { bodyRows: 40 } },
+    { bodyColumns: 15, scroll: { bodyRows: 40 } },
   ]) {
     const ui = await $.ui.mount({
       plugin: 'task-progress',
@@ -252,7 +251,7 @@ test('a pane too small for the scene shows the text layout alone', async ($, on)
       requestId: 'task-progress',
     })
     expect(await ui.find({ type: 'Raster' })).toBeUndefined()
-    expect(await ui.find({ type: 'Text', text: /1\/2 tasks/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /1 \/ 2/ })).toBeDefined()
     await ui.unmount()
   }
 })
@@ -292,10 +291,10 @@ test('a subagent never rewrites the pane list', async ($, on) => {
   await $.tool.call({ tool: 'TodoWrite', todos: [...HALF_DONE], agentId: SUBAGENT } as never)
   const ack = await $.tool.call({ tool: PROGRESS, tasks: [{ subject: 'x', status: 'pending' }], agentId: SUBAGENT } as never)
   expect(typeof ack.result).toBe('string')
-  expect(await ui.find({ type: 'Text', text: /No tasks yet/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Chưa có việc nào/ })).toBeDefined()
 
   await $.tool.call({ tool: 'TodoWrite', todos: [...HALF_DONE] })
-  expect(await ui.find({ type: 'Text', text: /1\/2 tasks/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /1 \/ 2/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -307,7 +306,7 @@ test('the pane warns when many tool calls pass without a progress update', async
   const reads = async (count: number, agentId?: string) => {
     for (let i = 0; i < count; i += 1) await $.tool.call({ tool: 'Read', file_path: '/x', agentId } as never)
   }
-  const warning = () => ui.find({ type: 'Text', text: /no update for/ })
+  const warning = () => ui.find({ type: 'Text', text: /chưa cập nhật/ })
   const plan = (statuses: Array<'pending' | 'in_progress' | 'completed'>) =>
     $.tool.call({ tool: PROGRESS, tasks: statuses.map((status, i) => ({ subject: `t${i}`, status })) } as never)
 
@@ -315,7 +314,7 @@ test('the pane warns when many tool calls pass without a progress update', async
   await reads(STALE_CALLS - 1)
   expect(await warning()).toBeUndefined()
   await reads(1)
-  expect(await ui.find({ type: 'Text', text: /no update for 10 tool calls/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /10 lệnh chưa cập nhật/ })).toBeDefined()
 
   await plan(['completed', 'in_progress'])
   expect(await warning()).toBeUndefined()
@@ -538,7 +537,7 @@ test('the pane lists the other sessions: who waits, how far each got, what a bus
   await clock.settle()
 
   expect(await ui.find({ type: 'Text', text: /alpha/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /2\/5/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /2 \/ 5/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /chờ bạn 4m/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /beta/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /\bme\b/ })).toBeUndefined()
@@ -590,7 +589,7 @@ test('valid sessions still show among junk files, a junk record counts as state 
   const ui = await mountOverview($)
   await clock.settle()
   expect(await ui.find({ type: 'Text', text: /beta/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /\d\/\d/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /\d \/ \d/ })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -622,7 +621,7 @@ test('no record is removed from a capped or partly unreadable registry', async (
   await boot($)
   const ui = await mountOverview($)
   await clock.settle()
-  expect(await ui.find({ type: 'Text', text: /\+25 more/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /và 25 phiên khác/ })).toBeDefined()
   expect(capped.removed).toEqual([])
   await ui.unmount()
 })
@@ -666,7 +665,7 @@ test('without a progress directory the sessions still show, with state only', as
   await clock.settle()
 
   expect(await ui.find({ type: 'Text', text: /beta/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /\d\/\d/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /\d \/ \d/ })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -679,7 +678,7 @@ test('only 30 sessions are read and 5 shown, the rest are counted', async ($, on
   const ui = await mountOverview($)
   await clock.settle()
 
-  expect(await ui.find({ type: 'Text', text: /\+25 more/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /và 25 phiên khác/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -921,7 +920,7 @@ test('the strip shows the context and both quota windows from the session usage'
   await clock.settle()
   const ui = await mountPane($)
 
-  expect(await ui.find({ type: 'Text', text: /ctx/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /context/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /62%/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /5h/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /31%/ })).toBeDefined()
@@ -937,7 +936,7 @@ test('without a usage reading the pane has no gauges line', async ($, on) => {
   await clock.settle()
   const ui = await mountPane($)
 
-  expect(await ui.find({ type: 'Text', text: /ctx/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /context/ })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -1058,7 +1057,7 @@ test('a short pane drops strip lines from the bottom but keeps a task row', asyn
   })
 
   expect(await ui.find({ type: 'Text', text: /only task/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /ctx/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /context/ })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -1072,11 +1071,11 @@ const activitySetup = async ($: Engine, on: On) => {
   return clock
 }
 
-test('while a tool runs the pane names it, afterwards it reads as the last call', async ($, on) => {
+test('the pane names no tool call, running or finished', async ($, on) => {
   let ui: Awaited<ReturnType<typeof mountPane>> | undefined
   let whileRunning: unknown
   on('tool.call', { tool: 'Edit' }, async () => {
-    whileRunning = await ui?.find({ type: 'Text', text: /▶ Edit register\.tsx/ })
+    whileRunning = await ui?.find({ type: 'Text', text: /register\.tsx/ })
 
     return { result: 'ok' }
   })
@@ -1085,11 +1084,8 @@ test('while a tool runs the pane names it, afterwards it reads as the last call'
 
   await $.tool.call({ tool: 'Edit', file_path: '/x/register.tsx', old_string: 'a', new_string: 'b' } as never)
 
-  expect(whileRunning).toBeDefined()
-  await ui.unmount()
-  ui = await mountPane($)
-  expect(await ui.find({ type: 'Text', text: /· Edit register\.tsx 0s ago/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /▶/ })).toBeUndefined()
+  expect(whileRunning).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /register\.tsx/ })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -1102,11 +1098,11 @@ test('the list tools never show as activity', async ($, on) => {
   await ui.unmount()
 })
 
-test('a subagent call counts as an agent and never as the main line', async ($, on) => {
+test('a subagent at work is counted in the header until 15 seconds after its last call', async ($, on) => {
   let ui: Awaited<ReturnType<typeof mountPane>> | undefined
   let seen: unknown
   on('tool.call', { tool: 'Read' }, async () => {
-    seen = await ui?.find({ type: 'Text', text: /\+1 agent/ })
+    seen = await ui?.find({ type: 'Text', text: /^ +1 agent$/ })
 
     return { result: 'ok' }
   })
@@ -1118,8 +1114,7 @@ test('a subagent call counts as an agent and never as the main line', async ($, 
   await ui.unmount()
 
   let again = await mountPane($)
-  expect(await again.find({ type: 'Text', text: /\+1 agent/ })).toBeDefined()
-  expect(await again.find({ type: 'Text', text: /Read a\.ts/ })).toBeUndefined()
+  expect(await again.find({ type: 'Text', text: /^ +1 agent$/ })).toBeDefined()
   await again.unmount()
 
   await clock.advance(20_000)
@@ -1128,7 +1123,7 @@ test('a subagent call counts as an agent and never as the main line', async ($, 
   await again.unmount()
 })
 
-test('the hook leaves the result alone, and a tool that throws leaves no running line and is not run twice', async ($, on) => {
+test('the hook leaves the result alone, and a tool that throws is not run twice', async ($, on) => {
   let runs = 0
   on('tool.call', { tool: 'Bash' }, () => {
     runs += 1
@@ -1144,12 +1139,9 @@ test('the hook leaves the result alone, and a tool that throws leaves no running
   } catch {
     failed = true
   }
-  const ui = await mountPane($)
 
   expect(failed).toBe(true)
   expect(runs).toBe(1)
-  expect(await ui.find({ type: 'Text', text: /▶/ })).toBeUndefined()
-  await ui.unmount()
 })
 
 /** A git world: each directory prefix maps to a repository root, each root to its `status -b` text. */
@@ -1202,7 +1194,7 @@ test('editing a file in a repository shows its branch, changed files and distanc
 
   expect(await ui.find({ type: 'Text', text: /svc-a/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /dev-x/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /●2/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /2 đổi/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /↑2/ })).toBeDefined()
   expect(disk.git).toEqual([
     ['git', '-C', '/w/svc-a/src', 'rev-parse', '--show-toplevel'],
@@ -1211,14 +1203,14 @@ test('editing a file in a repository shows its branch, changed files and distanc
   await ui.unmount()
 })
 
-test('a clean repository shows a tick', async ($, on) => {
+test('a clean repository says so', async ($, on) => {
   const { disk } = await repoSetup($, on)
   gitWorld(disk, { '/w/svc-a': '/w/svc-a' }, { '/w/svc-a': '## main...origin/main\n' })
   await edit($, '/w/svc-a/a.ts')
   const ui = await mountPane($)
 
-  expect(await ui.find({ type: 'Text', text: /✓/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /●/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /svc-a +main +sạch$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /đổi/ })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -1234,7 +1226,7 @@ test('reads, shell commands, relative paths and files outside any repository sta
   await edit($, '/tmp/elsewhere/x.ts')
   const ui = await mountPane($)
   expect(disk.git.length).toBe(1)
-  expect(await ui.find({ type: 'Text', text: /⎇/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /elsewhere|sạch|đổi/ })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -1269,7 +1261,7 @@ test('a second repository adds a line, four make two lines and a count', async (
   expect(await ui.find({ type: 'Text', text: /svc-d/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /svc-c/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /svc-a/ })).toBeUndefined()
-  expect(await ui.find({ type: 'Text', text: /\+2 repos/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /và 2 repo khác/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -1283,7 +1275,7 @@ test('the status is read again every 10 seconds', async ($, on) => {
   await clock.advance(GIT_POLL_MS)
   const ui = await mountPane($)
 
-  expect(await ui.find({ type: 'Text', text: /●3/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /3 đổi/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -1296,7 +1288,7 @@ test('a truncated status is skipped and the last reading stays', async ($, on) =
   await clock.advance(GIT_POLL_MS)
   const ui = await mountPane($)
 
-  expect(await ui.find({ type: 'Text', text: /●1/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /1 đổi/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -1409,34 +1401,34 @@ const readPlan = async ($: Engine, clock: { settle: () => Promise<void> }) => {
   await clock.settle()
 }
 
-test('there is no plan button until the session touches a plan file', async ($, on) => {
+test('there is no plan tab until the session touches a plan file', async ($, on) => {
   const { clock } = await planSetup($, on)
   await $.tool.call({ tool: 'Read', file_path: '/w/docs/notes.md' } as never)
   await clock.settle()
   let ui = await mountPane($)
-  expect(await ui.find({ key: 'plan-toggle' })).toBeUndefined()
+  expect(await ui.find({ key: 'tab-plan' })).toBeUndefined()
   await ui.unmount()
 
   await readPlan($, clock)
   ui = await mountPane($)
-  expect(await ui.find({ key: 'plan-toggle' })).toBeDefined()
+  expect(await ui.find({ key: 'tab-plan' })).toBeDefined()
   await ui.unmount()
 })
 
-test('pressing Plan shows the phases and the focused phase, pressing Todo goes back', async ($, on) => {
+test('pressing Plan shows the phases and the current one open, pressing Việc goes back', async ($, on) => {
   const { clock } = await planSetup($, on)
   await readPlan($, clock)
   const ui = await mountPane($)
 
-  await ui.press({ key: 'plan-toggle' })
+  await ui.press({ key: 'tab-plan' })
   expect(await ui.find({ type: 'Text', text: /Phase 1: Base/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /Phase 2: Next/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /Task 2: B/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /No tasks yet/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /Chưa có việc nào/ })).toBeUndefined()
 
-  await ui.press({ key: 'plan-toggle' })
+  await ui.press({ key: 'tab-todo' })
   expect(await ui.find({ type: 'Text', text: /Phase 1: Base/ })).toBeUndefined()
-  expect(await ui.find({ type: 'Text', text: /No tasks yet/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Chưa có việc nào/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -1445,10 +1437,10 @@ test('a completed todo "Task N" marks the plan task done', async ($, on) => {
   await readPlan($, clock)
   await $.tool.call({ tool: 'TodoWrite', todos: [{ content: 'Task 2: B', status: 'completed', activeForm: 'B' }] } as never)
   const ui = await mountPane($)
-  await ui.press({ key: 'plan-toggle' })
+  await ui.press({ key: 'tab-plan' })
 
-  expect(await ui.find({ type: 'Text', text: /① Phase 1: Base +✔ 2\/2/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /② Phase 2: Next +▶ 0\/1/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^✓ Phase 1: Base +2 \/ 2$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^( |●) Phase 2: Next +0 \/ 1$/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -1458,15 +1450,15 @@ test('the plan file is read again every 5 seconds and when the session writes it
   disk.put(PLAN_PATH, PLAN_TEXT.replace('- [ ] b1', '- [x] b1'))
   await clock.advance(5000)
   let ui = await mountPane($)
-  await ui.press({ key: 'plan-toggle' })
-  expect(await ui.find({ type: 'Text', text: /① Phase 1: Base +✔ 2\/2/ })).toBeDefined()
+  await ui.press({ key: 'tab-plan' })
+  expect(await ui.find({ type: 'Text', text: /^✓ Phase 1: Base +2 \/ 2$/ })).toBeDefined()
   await ui.unmount()
 
   disk.put(PLAN_PATH, PLAN_TEXT.replace('- [ ] c1', '- [x] c1'))
   await $.tool.call({ tool: 'Edit', file_path: PLAN_PATH, old_string: 'a', new_string: 'b' } as never)
   await clock.settle()
   ui = await mountPane($)
-  expect(await ui.find({ type: 'Text', text: /② Phase 2: Next +✔ 1\/1/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^✓ Phase 2: Next +1 \/ 1$/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -1478,7 +1470,7 @@ test('a plan file that vanishes or turns to junk keeps the last plan', async ($,
   disk.put(PLAN_PATH, 'no tasks here\n')
   await clock.advance(5000)
   let ui = await mountPane($)
-  await ui.press({ key: 'plan-toggle' })
+  await ui.press({ key: 'tab-plan' })
   expect(await ui.find({ type: 'Text', text: /Phase 1: Base/ })).toBeDefined()
   await ui.unmount()
 
@@ -1486,7 +1478,7 @@ test('a plan file that vanishes or turns to junk keeps the last plan', async ($,
   await clock.advance(5000)
   ui = await mountPane($)
   // the view stays on Plan across mounts
-  expect(await ui.find({ type: 'Text', text: /① Phase 1: Base +✔ 2\/2/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^✓ Phase 1: Base +2 \/ 2$/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -1503,6 +1495,10 @@ const mountPlanPane = ($: Engine, bodyRows: number) =>
     requestId: 'task-progress',
   })
 
+/** The names of the phases drawn open: their rows are the bold ones with a count that are not indented. */
+const openPhases = async (ui: Awaited<ReturnType<typeof mountPlanPane>>) =>
+  (await ui.findAll({ type: 'Text', text: /^[✓● ] \S.* +\d+ \/ \d+$/ })).filter(t => t.props.bold === true).map(t => (t.text ?? '').slice(2).replace(/ +\d+ \/ \d+$/, ''))
+
 const textsOf = async (ui: Awaited<ReturnType<typeof mountPlanPane>>, text: RegExp) =>
   (await ui.findAll({ type: 'Text', text })).length
 
@@ -1510,11 +1506,11 @@ test('a short pane shows the plan view with its focus header and a task row at l
   const { clock } = await planSetup($, on)
   await readPlan($, clock)
   const ui = await mountPlanPane($, 12)
-  await ui.press({ key: 'plan-toggle' })
+  await ui.press({ key: 'tab-plan' })
 
   expect(await ui.find({ type: 'Text', text: /Task 2: B/ })).toBeDefined()
-  expect(await textsOf(ui, /^① Phase 1: Base +$/)).toBe(1)
-  expect(await textsOf(ui, /^[①②] Phase [12]: /)).toBe(3)
+  expect(await openPhases(ui)).toEqual(['Phase 1: Base'])
+  expect(await textsOf(ui, /^[✓● ] Phase [12]: /)).toBe(2)
   await ui.unmount()
 })
 
@@ -1527,7 +1523,7 @@ test('a 35-row pane with a scene and a 3-line strip lists all five phases', asyn
   await clock.settle()
   await readPlan($, clock)
   const ui = await mountPlanPane($, 35)
-  await ui.press({ key: 'plan-toggle' })
+  await ui.press({ key: 'tab-plan' })
 
   expect(await ui.find({ type: 'Raster' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /svc-b/ })).toBeDefined()
@@ -1535,30 +1531,34 @@ test('a 35-row pane with a scene and a 3-line strip lists all five phases', asyn
   await ui.unmount()
 })
 
-test('the toggle label flips between Plan and Todo', async ($, on) => {
+test('the open tab stands out, and there are no tabs with the task list alone', async ($, on) => {
   const { clock } = await planSetup($, on)
+  let ui = await mountPane($)
+  expect(await ui.find({ key: 'tab-todo' })).toBeUndefined()
+  await ui.unmount()
+
   await readPlan($, clock)
-  const ui = await mountPane($)
-  expect((await ui.find({ key: 'plan-toggle' }))?.props.label).toBe('Plan')
-  await ui.press({ key: 'plan-toggle' })
-  expect((await ui.find({ key: 'plan-toggle' }))?.props.label).toBe('Todo')
+  ui = await mountPane($)
+  const isBold = async (label: string) => (await ui.find({ type: 'Text', text: new RegExp(`^${label}$`) }))?.props.bold
+  expect([await isBold('Việc'), await isBold('Plan')]).toEqual([true, false])
+  await ui.press({ key: 'tab-plan' })
+  expect([await isBold('Việc'), await isBold('Plan')]).toEqual([false, true])
   await ui.unmount()
 })
 
-test('the focus buttons move one phase per press and stay inside the plan', async ($, on) => {
+test('pressing a phase opens it in place of the one that was open', async ($, on) => {
   const { clock } = await planSetup($, on, FIVE_PLAN)
   await readPlan($, clock)
   const ui = await mountPane($)
-  await ui.press({ key: 'plan-toggle' })
-  const header = (n: string) => textsOf(ui, new RegExp(`^${n} Phase ${'①②③④⑤'.indexOf(n) + 1}: P[0-9] +$`))
+  await ui.press({ key: 'tab-plan' })
+  expect(await openPhases(ui)).toEqual(['Phase 1: P1'])
 
-  await ui.press({ key: 'plan-next' })
-  await ui.press({ key: 'plan-next' })
-  expect(await header('③')).toBe(1)
-  for (let i = 0; i < 6; i += 1) await ui.press({ key: 'plan-next' })
-  expect(await header('⑤')).toBe(1)
-  for (let i = 0; i < 8; i += 1) await ui.press({ key: 'plan-prev' })
-  expect(await header('①')).toBe(1)
+  await ui.press({ key: 'phase-2' })
+  expect(await openPhases(ui)).toEqual(['Phase 3: P3'])
+  expect(await textsOf(ui, /Task 3: t3/)).toBe(1)
+  expect(await textsOf(ui, /Task 1: t1/)).toBe(0)
+  await ui.press({ key: 'phase-4' })
+  expect(await openPhases(ui)).toEqual(['Phase 5: P5'])
   await ui.unmount()
 })
 
@@ -1569,9 +1569,9 @@ test('a Write on the plan file reads it again at once', async ($, on) => {
   await $.tool.call({ tool: 'Write', file_path: PLAN_PATH, content: 'x' } as never)
   await clock.settle()
   const ui = await mountPane($)
-  await ui.press({ key: 'plan-toggle' })
+  await ui.press({ key: 'tab-plan' })
 
-  expect(await ui.find({ type: 'Text', text: /② Phase 2: Next +✔ 1\/1/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^✓ Phase 2: Next +1 \/ 1$/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -1582,35 +1582,29 @@ test('a second plan touched while the first is still being read is not dropped: 
   await $.tool.call({ tool: 'Read', file_path: '/w/docs/plans/other.md' } as never)
   await clock.settle()
   const ui = await mountPane($)
-  await ui.press({ key: 'plan-toggle' })
+  await ui.press({ key: 'tab-plan' })
 
-  expect(await ui.find({ type: 'Text', text: /^③ Other plan: Phase 1: Base/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /^① Demo plan: Phase 1: Base/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^[✓● ] Other plan: Phase 1: Base/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^[✓● ] Demo plan: Phase 1: Base/ })).toBeDefined()
   await ui.unmount()
 })
 
 const BIG_PLAN = (finished: number) =>
   `# Big\n\n${[1, 2, 3].map(p => `## Phase ${p}: P${p}\n${[1, 2, 3, 4].map(t => `### Task ${(p - 1) * 4 + t}: t\n- [${(p - 1) * 4 + t <= finished ? 'x' : ' '}] a\n`).join('')}\n`).join('')}`
 
-test('a minute after the last arrow press the focus returns to the current phase', async ($, on) => {
+test('a minute after the last press the pane returns to the current phase', async ($, on) => {
   const { clock } = await planSetup($, on, BIG_PLAN(4))
   await readPlan($, clock)
   const ui = await mountPane($)
-  await ui.press({ key: 'plan-toggle' })
-  const header = (n: string, p: number) => textsOf(ui, new RegExp(`^${n} Phase ${p}: P${p} +$`))
-
-  expect(await header('②', 2)).toBe(1)
-  await ui.press({ key: 'plan-next' })
-  await ui.press({ key: 'plan-next' })
-  await ui.press({ key: 'plan-next' })
-  expect(await header('③', 3)).toBe(1)
-  for (let i = 0; i < 4; i += 1) await ui.press({ key: 'plan-prev' })
-  expect(await header('①', 1)).toBe(1)
+  await ui.press({ key: 'tab-plan' })
+  expect(await openPhases(ui)).toEqual(['Phase 2: P2'])
+  await ui.press({ key: 'phase-0' })
+  expect(await openPhases(ui)).toEqual(['Phase 1: P1'])
 
   await clock.advance(61_000)
   await ui.unmount()
   const again = await mountPane($)
-  expect(await textsOf(again, /^② Phase 2: P2 +$/)).toBe(1)
+  expect(await openPhases(again)).toEqual(['Phase 2: P2'])
   await again.unmount()
 })
 
@@ -1648,7 +1642,7 @@ test('a toast that fails never breaks the plan read', async ($, on) => {
   disk.put(PLAN_PATH, BIG_PLAN(8))
   await clock.advance(5000)
   const ui = await mountPane($)
-  await ui.press({ key: 'plan-toggle' })
+  await ui.press({ key: 'tab-plan' })
 
   expect(calls).toBeGreaterThan(0)
   expect(await textsOf(ui, /P3/)).toBeGreaterThan(0)
@@ -1728,20 +1722,20 @@ test('the plan command pins a file, turns tracking off, and refuses a path that 
   expect(await run(PLAN_PATH)).toContain('Following')
   await clock.settle()
   let ui = await mountPane($)
-  expect(await ui.find({ key: 'plan-toggle' })).toBeDefined()
+  expect(await ui.find({ key: 'tab-plan' })).toBeDefined()
   await ui.unmount()
 
   await $.tool.call({ tool: 'Read', file_path: '/w/other/plans/x.md' } as never)
   await clock.settle()
   ui = await mountPane($)
-  await ui.press({ key: 'plan-toggle' })
+  await ui.press({ key: 'tab-plan' })
   expect(await textsOf(ui, /Phase 1: Base/)).toBeGreaterThan(0)
   expect(await textsOf(ui, /Other plan/)).toBe(0)
   await ui.unmount()
 
   expect(await run('off')).toContain('stopped')
   ui = await mountPane($)
-  expect(await ui.find({ key: 'plan-toggle' })).toBeUndefined()
+  expect(await ui.find({ key: 'tab-plan' })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -1760,7 +1754,7 @@ test('a subagent that reads another plan file adds nothing to the main pane plan
   await $.tool.call({ tool: 'Read', file_path: '/w/docs/plans/other.md', agentId: SUBAGENT } as never)
   await clock.settle()
   let ui = await mountPane($)
-  await ui.press({ key: 'plan-toggle' })
+  await ui.press({ key: 'tab-plan' })
   expect(await textsOf(ui, /Demo plan/)).toBeGreaterThan(0) // A
   expect(await textsOf(ui, /Other plan/)).toBe(0)
   await ui.unmount()
@@ -1770,17 +1764,16 @@ test('a subagent that reads another plan file adds nothing to the main pane plan
   ui = await mountPane($)
   expect(await textsOf(ui, /Other plan/)).toBeGreaterThan(0)
   expect(await textsOf(ui, /Demo plan/)).toBeGreaterThan(0)
-  expect(await textsOf(ui, /^\d+%  \d+\/\d+ · 2 plans$/)).toBe(1)
+  expect(await textsOf(ui, /^\d+ \/ \d+ +2 plans$/)).toBe(1)
   await ui.unmount()
 })
 
-test('the plan header and the focus header fit the inner width when the title and the phase name are long', async ($, on) => {
+test('the plan header and the phase rows fit the inner width when the title and the phase names are long', async ($, on) => {
   const long = 'L'.repeat(60)
-  // two phases, so the focus header shows the focused phase's name
   const text = `# ${long}\n\n## ${long}\n### Task 1: t\n- [x] a\n\n## ${long}2\n### Task 2: t\n- [x] b\n`
   const { clock } = await planSetup($, on, text)
   await readPlan($, clock)
-  const width = 48 // bodyColumns 50 minus the padding
+  const width = 46 // bodyColumns 50 minus the padding
   const narrow = await $.ui.mount({
     plugin: 'task-progress',
     surface: 'terminal',
@@ -1788,14 +1781,13 @@ test('the plan header and the focus header fit the inner width when the title an
     props: { ...PANE_PROPS, bodyColumns: 50, scroll: { bodyRows: 40 } } as never,
     requestId: 'task-progress',
   })
-  await narrow.press({ key: 'plan-toggle' })
-  const focus = (await narrow.findAll({ type: 'Text', text: /^② L+…? $/ }))[0]
-  const header = (await narrow.findAll({ type: 'Text', text: /\d+\/\d+ · L/ }))[0]
-  // the buttons draw as `[ ‹ ]` and `[ › ]` (5 columns each) with one column between and one after the name
-  expect(focus).toBeDefined()
-  expect(header).toBeDefined()
-  expect((focus?.text ?? '').length + 5 + 1 + 5).toBeLessThanOrEqual(width)
-  expect((header?.text ?? '').length).toBeLessThanOrEqual(width)
+  await narrow.press({ key: 'tab-plan' })
+  const header = (await narrow.findAll({ type: 'Text', text: /^\d+ \/ \d+ +L/ }))[0]
+  const rows = await narrow.findAll({ type: 'Text', text: /^[✓● ] L.* \d \/ \d$/ })
+  const tabs = 'Việc  Plan'.length + 2
+  expect((header?.text ?? 'x'.repeat(99)).length + tabs).toBeLessThanOrEqual(width)
+  expect(rows.length).toBe(2)
+  expect(rows.every(r => (r.text ?? '').length === width)).toBe(true)
   await narrow.unmount()
 })
 
@@ -1811,12 +1803,12 @@ test('with a tracked plan the todo view still draws no more rows than the pane h
   await $.tool.call({ tool: 'TodoWrite', todos: [1, 2, 3, 4].map(n => ({ content: `todo ${n}`, status: 'pending', activeForm: 'x' })) } as never)
   await clock.settle()
   const ui = await mountPlanPane($, 12)
-  const stripRows = (await ui.findAll({ type: 'Text', text: /^⎇/ })).length + ((await ui.find({ type: 'Text', text: /ctx/ })) === undefined ? 0 : 1)
-  const taskRows = (await ui.findAll({ type: 'Text', text: /^todo \d/ })).length
+  const taskRows = (await ui.findAll({ type: 'Text', text: /^ {2}todo \d$/ })).length
 
-  // 12 rows = 7 chrome + the toggle row + what the strip and the tasks may use (4), and one task row stays
-  expect(taskRows).toBeGreaterThanOrEqual(1)
-  expect(stripRows + taskRows).toBeLessThanOrEqual(4)
+  // 12 rows = 5 of chrome, the blank row above the bar and 6 for the list: nothing beneath it fits
+  expect(taskRows).toBe(4)
+  expect(await ui.find({ type: 'Text', text: /context|sạch/ })).toBeUndefined()
+  expect(await ui.find({ key: 'quick-ok' })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -1828,10 +1820,10 @@ const touchPlans = async ($: Engine, disk: Disk, clock: { settle: () => Promise<
     await clock.settle()
   }
 }
-const headerIs = async (ui: Awaited<ReturnType<typeof mountPane>>, title: string) => textsOf(ui, new RegExp(`^\\d+%  \\d+/\\d+ · ${title}$`))
+const headerIs = async (ui: Awaited<ReturnType<typeof mountPane>>, title: string) => textsOf(ui, new RegExp(`^\\d+ / \\d+ +${title}$`))
 const openPlanView = async ($: Engine) => {
   const ui = await mountPane($)
-  await ui.press({ key: 'plan-toggle' })
+  await ui.press({ key: 'tab-plan' })
 
   return ui
 }
@@ -1841,15 +1833,15 @@ test('two plans touched by the main session are two phases under the header "2 p
   await touchPlans($, disk, clock, { alpha: SINGLE('Alpha'), beta: SINGLE('Beta') })
   let ui = await openPlanView($)
   expect(await headerIs(ui, '2 plans')).toBe(1)
-  expect(await textsOf(ui, /^① Alpha +▶ 1\/2/)).toBe(1)
-  expect(await textsOf(ui, /^② Beta +○ 1\/2/)).toBe(1)
+  expect(await textsOf(ui, /^( |●) Alpha +1 \/ 2$/)).toBe(1)
+  expect(await textsOf(ui, /^ {2}Beta +1 \/ 2$/)).toBe(1)
   await ui.unmount()
 
   await touchPlans($, disk, clock, { gamma: SINGLE('Gamma'), alpha: SINGLE('Alpha') })
   ui = await mountPane($)
   expect(await headerIs(ui, '3 plans')).toBe(1)
-  expect(await textsOf(ui, /^① Alpha +▶/)).toBe(1)
-  expect(await textsOf(ui, /^③ Gamma +○/)).toBe(1)
+  expect(await textsOf(ui, /^( |●) Alpha +\d+ \/ \d+$/)).toBe(1)
+  expect(await textsOf(ui, /^ {2}Gamma +\d+ \/ \d+$/)).toBe(1)
   await ui.unmount()
 })
 
@@ -1859,8 +1851,9 @@ test('at most 10 plans are tracked: an eleventh drops the one touched first', as
   await touchPlans($, disk, clock, Object.fromEntries(names.map(n => [n, SINGLE(`Plan ${n}`, n !== 'k')])))
   const ui = await openPlanView($)
   expect(await headerIs(ui, '10 plans')).toBe(1)
-  for (let i = 0; i < 12; i += 1) await ui.press({ key: 'plan-prev' })
-  expect(await textsOf(ui, /^① Plan b +$/)).toBe(1)
+  expect(await textsOf(ui, /Plan a /)).toBe(0)
+  await ui.press({ key: 'phase-0' })
+  expect(await openPhases(ui)).toEqual(['Plan b'])
   await ui.unmount()
 })
 
@@ -1885,8 +1878,8 @@ test('one plan that cannot be read keeps its last parse while another updates', 
   await clock.advance(5000)
   const ui = await openPlanView($)
 
-  expect(await textsOf(ui, /^① Alpha +▶ 1\/2/)).toBe(1)
-  expect(await textsOf(ui, /^② Beta +✔ 2\/2/)).toBe(1)
+  expect(await textsOf(ui, /^( |●) Alpha +1 \/ 2$/)).toBe(1)
+  expect(await textsOf(ui, /^✓ Beta +2 \/ 2$/)).toBe(1)
   await ui.unmount()
 })
 
@@ -1896,9 +1889,9 @@ test('a plan with several ## phases adds them as "<title>: <phase>" after a sing
   await readPlan($, clock)
   const ui = await openPlanView($)
 
-  expect(await textsOf(ui, /^① Alpha +▶/)).toBe(1)
-  expect(await textsOf(ui, /^② Demo plan: Phase 1: Base +○/)).toBe(1)
-  expect(await textsOf(ui, /^③ Demo plan: Phase 2: Next +○/)).toBe(1)
+  expect(await textsOf(ui, /^( |●) Alpha +\d+ \/ \d+$/)).toBe(1)
+  expect(await textsOf(ui, /^ {2}Demo plan: Phase 1: Base +\d+ \/ \d+$/)).toBe(1)
+  expect(await textsOf(ui, /^ {2}Demo plan: Phase 2: Next +\d+ \/ \d+$/)).toBe(1)
   await ui.unmount()
 })
 
@@ -1927,20 +1920,21 @@ test('completed todo "Task N" entries mark only the plan touched most recently, 
   await clock.settle()
   const ui = await openPlanView($)
 
-  expect(await textsOf(ui, /^① Alpha +▶ 1\/2/)).toBe(1)
-  expect(await textsOf(ui, /^② Beta +✔ 2\/2/)).toBe(1)
+  expect(await textsOf(ui, /^( |●) Alpha +1 \/ 2$/)).toBe(1)
+  expect(await textsOf(ui, /^✓ Beta +2 \/ 2$/)).toBe(1)
   expect(toasts).toEqual(['Phase ② Beta done (2/2)'])
   await ui.unmount()
 })
 
-test('with one single-phase plan the focus header does not repeat the name the header and the phase row show', async ($, on) => {
+test('one single-phase plan shows its tasks alone: the header has its name and count already', async ($, on) => {
   const { clock, disk } = await planSetup($, on)
   await touchPlans($, disk, clock, { alpha: SINGLE('Alpha') })
   const ui = await openPlanView($)
 
-  expect(await textsOf(ui, /^① +$/)).toBe(1)
-  expect(await textsOf(ui, /^① Alpha +▶/)).toBe(1)
-  expect(await ui.find({ key: 'plan-next' })).toBeDefined()
+  expect(await headerIs(ui, 'Alpha')).toBe(1)
+  expect(await ui.find({ key: 'phase-0' })).toBeUndefined()
+  expect(await textsOf(ui, /^✓ Task 1: a$/)).toBe(1)
+  expect(await textsOf(ui, /^● Task 2: b$/)).toBe(1)
   await ui.unmount()
 })
 
@@ -1960,16 +1954,16 @@ test('one phased plan keeps its phase names, a second plan prefixes both plans\'
   await readPlan($, clock)
   let ui = await openPlanView($)
   expect(await headerIs(ui, 'Demo plan')).toBe(1)
-  expect(await textsOf(ui, /^① Phase 1: Base +▶/)).toBe(1)
-  expect(await textsOf(ui, /^② Phase 2: Next +○/)).toBe(1)
+  expect(await textsOf(ui, /^( |●) Phase 1: Base +\d+ \/ \d+$/)).toBe(1)
+  expect(await textsOf(ui, /^ {2}Phase 2: Next +\d+ \/ \d+$/)).toBe(1)
   await ui.unmount()
 
   await touchPlans($, disk, clock, { beta: SINGLE('Beta') })
   ui = await mountPane($)
   expect(await headerIs(ui, '2 plans')).toBe(1)
-  expect(await textsOf(ui, /^① Demo plan: Phase 1: Base +▶/)).toBe(1)
-  expect(await textsOf(ui, /^② Demo plan: Phase 2: Next +○/)).toBe(1)
-  expect(await textsOf(ui, /^③ Beta +○/)).toBe(1)
+  expect(await textsOf(ui, /^( |●) Demo plan: Phase 1: Base +\d+ \/ \d+$/)).toBe(1)
+  expect(await textsOf(ui, /^ {2}Demo plan: Phase 2: Next +\d+ \/ \d+$/)).toBe(1)
+  expect(await textsOf(ui, /^ {2}Beta +\d+ \/ \d+$/)).toBe(1)
   await ui.unmount()
 })
 
@@ -1990,7 +1984,7 @@ test('a plan state of the old single-plan shape left by an earlier load does not
   await readPlan($, clock)
   const ui = await openPlanView($)
 
-  expect(await textsOf(ui, /^① Phase 1: Base +▶/)).toBe(1)
+  expect(await textsOf(ui, /^( |●) Phase 1: Base +\d+ \/ \d+$/)).toBe(1)
   await ui.unmount()
 })
 
@@ -2007,8 +2001,8 @@ test('beyond 10 plans the one touched least recently is dropped, not the one tou
   const ui = await openPlanView($)
 
   expect(await headerIs(ui, '10 plans')).toBe(1)
-  expect(await textsOf(ui, /^① Plan a +▶/)).toBe(1)
-  expect(await textsOf(ui, /^② Plan c +○/)).toBe(1)
+  expect(await textsOf(ui, /^( |●) Plan a +\d+ \/ \d+$/)).toBe(1)
+  expect(await textsOf(ui, /^ {2}Plan c +\d+ \/ \d+$/)).toBe(1)
   await ui.unmount()
 })
 
@@ -2016,13 +2010,13 @@ test('when a plan leaves the list the focus returns to the current phase, so it 
   const { clock, disk } = await planSetup($, on)
   await touchPlans($, disk, clock, Object.fromEntries('abcdefghij'.split('').map(n => [n, SINGLE(`Plan ${n}`)])))
   const ui = await openPlanView($)
-  for (let i = 0; i < 5; i += 1) await ui.press({ key: 'plan-next' })
-  expect(await textsOf(ui, /^⑥ Plan f +$/)).toBe(1)
+  await ui.press({ key: 'phase-5' })
+  expect(await openPhases(ui)).toEqual(['Plan f'])
   await touchPlans($, disk, clock, { k: SINGLE('Plan k') })
   await ui.unmount()
   const again = await mountPane($)
 
-  expect(await textsOf(again, /^① Plan b +$/)).toBe(1)
+  expect(await openPhases(again)).toEqual(['Plan b'])
   await again.unmount()
 })
 
@@ -2053,13 +2047,13 @@ test('a subagent-driven ledger beside the plan marks its tasks done, and they st
   disk.put(LEDGER('alpha'), `${LEDGER_HEAD('alpha')}Task 2: complete (commits abc)\nTask 1: fix round 1\n`)
   await readSddPlan($, disk, clock, 'alpha', SINGLE('Alpha'))
   let ui = await openPlanView($)
-  expect(await textsOf(ui, /^① Alpha +✔ 2\/2/)).toBe(1)
+  expect(await textsOf(ui, /^2 \/ 2 +Alpha$/)).toBe(1)
   await ui.unmount()
 
   disk.files.delete(LEDGER('alpha'))
   await clock.advance(5000)
   ui = await mountPane($)
-  expect(await textsOf(ui, /^① Alpha +✔ 2\/2/)).toBe(1)
+  expect(await textsOf(ui, /^2 \/ 2 +Alpha$/)).toBe(1)
   await ui.unmount()
   // complete at the first read: a silent baseline
   expect(toasts).toEqual([])
@@ -2072,8 +2066,8 @@ test('the ledger of one plan does not mark the tasks of another', async ($, on) 
   await readSddPlan($, disk, clock, 'beta', SINGLE('Beta'))
   const ui = await openPlanView($)
 
-  expect(await textsOf(ui, /^① Alpha +✔ 2\/2/)).toBe(1)
-  expect(await textsOf(ui, /^② Beta +▶ 1\/2/)).toBe(1)
+  expect(await textsOf(ui, /^✓ Alpha +2 \/ 2$/)).toBe(1)
+  expect(await textsOf(ui, /^( |●) Beta +1 \/ 2$/)).toBe(1)
   await ui.unmount()
 })
 
@@ -2168,7 +2162,7 @@ test('a ledger without the header or naming another plan marks nothing and does 
   disk.put(LEDGER('alpha'), 'Task 2: complete\n')
   await readSddPlan($, disk, clock, 'alpha', SINGLE('Alpha'))
   let ui = await openPlanView($)
-  expect(await textsOf(ui, /^① Alpha +▶ 1\/2/)).toBe(1)
+  expect(await textsOf(ui, /^1 \/ 2 +Alpha$/)).toBe(1)
   await ui.unmount()
 
   disk.put(LEDGER('alpha'), `${LEDGER_HEAD('alpha')}Task 2: complete\n`)
@@ -2176,7 +2170,7 @@ test('a ledger without the header or naming another plan marks nothing and does 
   disk.put(LEDGER('alpha'), `${LEDGER_HEAD('beta')}Task 1: complete\n`)
   await clock.advance(5000)
   ui = await mountPane($)
-  expect(await textsOf(ui, /^① Alpha +✔ 2\/2/)).toBe(1)
+  expect(await textsOf(ui, /^2 \/ 2 +Alpha$/)).toBe(1)
   await ui.unmount()
 })
 
@@ -2200,31 +2194,32 @@ const ROADMAP_TEXT = `# Roadmap
 | P2b | Demon | not_started |
 `
 
-test('a roadmap in the project shows its line in the todo view, without any plan', async ($, on) => {
+test('a roadmap in the project gives a Roadmap tab, without any plan', async ($, on) => {
   const { clock, disk } = await planSetup($, on)
   disk.put('/work/docs/superpowers/plans/roadmap.md', ROADMAP_TEXT)
   await clock.advance(5000)
   const ui = await mountPane($)
-  expect(await ui.find({ key: 'plan-toggle' })).toBeUndefined()
-  expect(await ui.find({ type: 'Text', text: /^Roadmap 2\/4 +✔P0 ✔P1 ▶P2a ○P2b$/ })).toBeDefined()
+  expect(await ui.find({ key: 'tab-plan' })).toBeUndefined()
+  await ui.press({ key: 'tab-roadmap' })
+  expect(await textsOf(ui, /^2 \/ 4$/)).toBeGreaterThan(0)
   await ui.unmount()
 })
 
-test('a roadmap beside the tracked plan shows in both views and a vanished file keeps it', async ($, on) => {
+test('a roadmap beside the tracked plan is found, and a vanished file keeps it', async ($, on) => {
   const { clock, disk } = await planSetup($, on)
   disk.put('/w/docs/plans/roadmap.md', ROADMAP_TEXT)
   await readPlan($, clock)
   disk.files.delete('/w/docs/plans/roadmap.md')
   await clock.advance(5000)
   const ui = await mountPane($)
-  expect(await ui.find({ type: 'Text', text: /^Roadmap 2\/4/ })).toBeDefined()
-  await ui.press({ key: 'plan-toggle' })
-  expect(await ui.find({ type: 'Text', text: /^Roadmap 2\/4/ })).toBeDefined()
+  await ui.press({ key: 'tab-roadmap' })
+  expect(await ui.find({ type: 'Text', text: /^● P2a +Items$/ })).toBeDefined()
+  await ui.press({ key: 'tab-plan' })
   expect(await ui.find({ type: 'Text', text: /Phase 1: Base/ })).toBeDefined()
   await ui.unmount()
 })
 
-test('no roadmap file means no roadmap line', async ($, on) => {
+test('no roadmap file means no roadmap tab', async ($, on) => {
   const { clock } = await planSetup($, on)
   await readPlan($, clock)
   await clock.advance(5000)
@@ -2239,14 +2234,12 @@ test('a short pane with a roadmap still keeps a task row in both views', async (
   await $.tool.call({ tool: 'TodoWrite', todos: [{ content: 'only task', status: 'in_progress', activeForm: 'O' }] })
   await readPlan($, clock)
   const ui = await mountPlanPane($, 9)
-  expect(await ui.find({ type: 'Text', text: /^Roadmap/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /only task/ })).toBeDefined()
   await ui.unmount()
   const planUi = await mountPlanPane($, 12)
-  await planUi.press({ key: 'plan-toggle' })
-  expect(await planUi.find({ type: 'Text', text: /^Roadmap/ })).toBeDefined()
+  await planUi.press({ key: 'tab-plan' })
   expect(await planUi.find({ type: 'Text', text: /Task 2: B/ })).toBeDefined()
-  expect(await textsOf(planUi, /^① Phase 1: Base +$/)).toBe(1)
+  expect(await openPhases(planUi)).toEqual(['Phase 1: Base'])
   await planUi.unmount()
 })
 
@@ -2259,21 +2252,20 @@ const ROADMAP_P2A = `| Phase | Goal | Status |
 `
 const P2A_PLAN = '/w/docs/plans/2026-11-06-p2a-effect-engine.md'
 
-test('a roadmap alone gives a Roadmap button whose view lists the phases with their goals, and Todo goes back', async ($, on) => {
+test('the roadmap view lists the phases with their goals, and Việc goes back', async ($, on) => {
   const { clock, disk } = await planSetup($, on)
   disk.put('/work/docs/superpowers/plans/roadmap.md', ROADMAP_P2A)
   await clock.advance(5000)
   const ui = await mountPane($)
-  expect(await ui.find({ key: 'plan-toggle' })).toBeUndefined()
-  expect((await ui.find({ key: 'roadmap-toggle' }))?.props.label).toBe('Roadmap')
-  await ui.press({ key: 'roadmap-toggle' })
-  expect((await ui.find({ key: 'roadmap-toggle' }))?.props.label).toBe('Todo')
-  expect(await ui.find({ type: 'Text', text: /^✔ P0 +Base harness$/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /^▶ P2a +Effect engine$/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /^○ P2b +Demon$/ })).toBeDefined()
-  await ui.press({ key: 'roadmap-toggle' })
-  expect(await ui.find({ type: 'Text', text: /^○ P2b +Demon$/ })).toBeUndefined()
-  expect(await ui.find({ type: 'Text', text: /No tasks yet/ })).toBeDefined()
+  expect(await ui.find({ key: 'tab-plan' })).toBeUndefined()
+  expect((await ui.find({ key: 'tab-roadmap' }))?.props.label).toBe('Roadmap')
+  await ui.press({ key: 'tab-roadmap' })
+  expect(await ui.find({ type: 'Text', text: /^✓ P0 +Base harness$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^● P2a +Effect engine$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^ {2}P2b +Demon$/ })).toBeDefined()
+  await ui.press({ key: 'tab-todo' })
+  expect(await ui.find({ type: 'Text', text: /^ {2}P2b +Demon$/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /Chưa có việc nào/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -2284,12 +2276,12 @@ test('the roadmap view shows the progress of the tracked plan named after the ph
   await $.tool.call({ tool: 'Read', file_path: P2A_PLAN } as never)
   await clock.settle()
   const ui = await mountPane($)
-  await ui.press({ key: 'roadmap-toggle' })
-  expect(await ui.find({ type: 'Text', text: /^▶ P2a +Effect engine +1\/3$/ })).toBeDefined()
-  expect((await ui.find({ key: 'plan-toggle' }))?.props.label).toBe('Plan')
-  await ui.press({ key: 'plan-toggle' })
+  await ui.press({ key: 'tab-roadmap' })
+  expect(await ui.find({ type: 'Text', text: /^● P2a +Effect engine +1 \/ 3$/ })).toBeDefined()
+  expect((await ui.find({ key: 'tab-plan' }))?.props.label).toBe('Plan')
+  await ui.press({ key: 'tab-plan' })
   expect(await ui.find({ type: 'Text', text: /Phase 1: Base/ })).toBeDefined()
-  expect((await ui.find({ key: 'roadmap-toggle' }))?.props.label).toBe('Roadmap')
+  expect((await ui.find({ key: 'tab-roadmap' }))?.props.label).toBe('Roadmap')
   await ui.unmount()
 })
 
@@ -2298,8 +2290,8 @@ test('a short pane in the roadmap view still shows the current phase', async ($,
   disk.put('/work/docs/superpowers/plans/roadmap.md', ROADMAP_P2A)
   await clock.advance(5000)
   const ui = await mountPlanPane($, 8)
-  await ui.press({ key: 'roadmap-toggle' })
-  expect(await ui.find({ type: 'Text', text: /^▶ P2a/ })).toBeDefined()
+  await ui.press({ key: 'tab-roadmap' })
+  expect(await ui.find({ type: 'Text', text: /^● P2a/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -2315,7 +2307,7 @@ test('the pane shows the sessions of the second account and of an unlisted own d
   await clock.settle()
 
   expect(await ui.find({ type: 'Text', text: /gamma/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /B·delta/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /B delta/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -2569,5 +2561,36 @@ test('every band line is cut at the edge rather than wrapped (wide characters)',
   const lines = await ui.findAll({ type: 'Text' })
   expect(lines.length).toBe(2)
   expect(lines.every(line => line.props.wrap === 'truncate-end')).toBe(true)
+  await ui.unmount()
+})
+
+test('the drawing is as tall as the rows the pane shows, so its bottom is never cut off, whatever the window has', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const ui = await $.ui.mount({
+    plugin: 'task-progress',
+    surface: 'terminal',
+    component: 'Pane',
+    viewport: { columns: 160, rows: 48 },
+    props: { ...PANE_PROPS, bodyColumns: 58, scroll: { bodyRows: 42 } } as never,
+    requestId: 'task-progress',
+  } as never)
+  const heights = (await ui.findAll({ type: 'Box' })).map(b => b.props.height).filter(h => h !== undefined)
+  expect(heights).toEqual([42])
+  await ui.unmount()
+})
+
+test('no line of the pane wraps, whatever the names hold (wide characters)', async ($, on) => {
+  on('tool.call', { tool: 'TodoWrite' }, () => ({ result: { oldTodos: [], newTodos: [] } }))
+  const { clock, disk } = await repoSetup($, on)
+  gitWorld(disk, { '/w/日本': '/w/日本' }, { '/w/日本': '## 開発ブランチ\n M a.ts\n' })
+  disk.put(`${ROOT}/sessions/2.json`, registryFile({ pid: 2, sessionId: 'a-2', name: '日本語のセッション名🙂', status: 'busy' }))
+  await edit($, '/w/日本/a.ts')
+  await $.tool.call({ tool: 'TodoWrite', todos: [{ content: '絵文字🙂'.repeat(30), status: 'in_progress', activeForm: 'x' }] } as never)
+  await clock.advance(POLL_MS)
+  const ui = await mountPane($)
+
+  const wide = (await ui.findAll({ type: 'Text', text: /日本|絵文字/ })).filter(t => t.props.wrap !== undefined)
+  expect(wide.length).toBe(3)
+  expect(wide.every(t => t.props.wrap === 'truncate-end')).toBe(true)
   await ui.unmount()
 })

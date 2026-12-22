@@ -1,15 +1,29 @@
-/** One fixed palette on a fixed dark card: legible whatever the terminal's own background is. */
+/**
+ * One fixed palette on a fixed dark card, taken from the painting: legible whatever the terminal's own background is.
+ * `lamp` marks progress, the current item, the open tab and a session that waits for the user; `warn` marks warnings only.
+ */
 export const COLORS = {
-  card: '#14171c',
-  text: '#c9d1d9',
-  muted: '#8b949e',
-  track: '#30363d',
-  accent: '#79c0ff',
-  success: '#7ee787',
-  active: '#f2cc60',
-  warn: '#ff7b72',
-  doneText: '#6e7681',
+  card: '#171d27',
+  text: '#d3d9e2',
+  muted: '#8793a5',
+  dim: '#7a879b',
+  track: '#2c3748',
+  lamp: '#ebcb7a',
+  warn: '#f2806f',
 } as const
+
+/** The reply field's background, a key of the person's theme and not of the palette: Claude Code draws what is typed there in the theme's own text colour, which is black in a light theme. */
+export const FIELD_BACKGROUND = 'userMessageBackground'
+
+export type Tone = 'text' | 'muted' | 'dim' | 'lamp' | 'warn'
+/** A row of the pane in one colour. `phase` is the index of the plan phase the row names. */
+export type PaneLine = { text: string; tone: Tone; isBold: boolean; phase?: number }
+
+const BAR_CELL = '━'
+/** Cells between two columns. */
+export const GAP = 2
+const LEFT_SHARE = 3
+const LEFT_MAX = 18
 
 export function truncate(text: string, width: number): string {
   if (width <= 1) return text.slice(0, Math.max(0, width))
@@ -20,5 +34,26 @@ export function truncate(text: string, width: number): string {
 export function barParts(percent: number, width: number): { filled: string; rest: string } {
   const count = Math.round((Math.min(100, Math.max(0, percent)) / 100) * width)
 
-  return { filled: '█'.repeat(count), rest: '░'.repeat(width - count) }
+  return { filled: BAR_CELL.repeat(count), rest: BAR_CELL.repeat(width - count) }
+}
+
+/** The first column's width, its gap included: the same for every line of the pane's lower part, so they align. */
+export const leftWidth = (width: number): number => Math.min(LEFT_MAX, Math.floor(width / LEFT_SHARE))
+
+/** Three columns that together fill `width`: the last one ends at the right edge and is dropped when it does not fit. `cutMiddle` shortens the second. */
+export function columns(left: string, middle: string, right: string, width: number, cutMiddle = truncate): { left: string; middle: string; right: string } {
+  const leftRoom = leftWidth(width)
+  const wanted = right === '' ? '' : `${' '.repeat(GAP)}${right}`
+  const end = leftRoom + wanted.length > width ? '' : wanted
+  const middleRoom = Math.max(0, width - leftRoom - end.length)
+
+  return { left: truncate(left, leftRoom - GAP).padEnd(leftRoom), middle: cutMiddle(middle, middleRoom).padEnd(middleRoom), right: end }
+}
+
+/** `text` with `count` at the right edge; the text is cut, never the count. */
+export function withCount(text: string, count: string, width: number): string {
+  if (count === '') return truncate(text, width)
+  const room = Math.max(0, width - count.length - GAP)
+
+  return truncate(`${truncate(text, room).padEnd(room)}${' '.repeat(GAP)}${count}`, width)
 }

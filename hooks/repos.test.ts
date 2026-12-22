@@ -70,30 +70,25 @@ test('a repository without a first reading is not shown or counted', () => {
 })
 
 test('the repository name is the last part of its root', () => {
-  expect(repoName('/home/me/work/core-inventory-service')).toBe('core-inventory-service')
+  expect(repoName('/home/me/work/search-api-service')).toBe('search-api-service')
   expect(repoName('/')).toBe('/')
 })
 
-test('a repository line shows the changed count, a tick for a clean one, and the distance from the upstream', () => {
-  expect(repoLine('admin-v3', { branch: 'dev', changed: 8, ahead: 2, behind: 0 }, 80)).toEqual({ name: 'admin-v3', branch: 'dev', detail: '●8 ↑2' })
-  expect(repoLine('admin-v3', { branch: 'dev', changed: 0, ahead: 0, behind: 1 }, 80).detail).toBe('✓ ↓1')
-  expect(repoLine('a', { branch: 'dev', changed: 1, ahead: 1, behind: 1 }, 80).detail).toBe('●1 ↑1 ↓1')
+const reading = (changed: number, ahead = 0, behind = 0, branch = 'dev') => ({ branch, changed, ahead, behind })
+
+test('a repository line shows the changed count, sạch for a clean one, and the distance from the upstream', () => {
+  expect(repoLine('web-shop', reading(8, 2), 56)).toEqual({ left: 'web-shop'.padEnd(18), middle: 'dev'.padEnd(28), right: '  8 đổi ↑2' })
+  expect(repoLine('web-shop', reading(0, 0, 1), 56).right.trim()).toBe('sạch ↓1')
+  expect(repoLine('a', reading(1, 1, 1), 56).right.trim()).toBe('1 đổi ↑1 ↓1')
 })
 
-test('a long branch is cut in the middle, never the repository name', () => {
-  const long = 'dev-dat-rate-sheet-duplicate-fixes-and-more'
-  const line = repoLine('admin-v3', { branch: long, changed: 8, ahead: 0, behind: 0 }, 40)
-  expect(line.name).toBe('admin-v3')
-  expect(line.branch.includes('…')).toBe(true)
-  expect(line.branch.startsWith('dev-')).toBe(true)
-  expect(line.branch.endsWith('more')).toBe(true)
-  expect(`⎇ ${line.name}  ${line.branch}  ${line.detail}`.length <= 40).toBe(true)
-})
-
-test('only when the name alone leaves no room is the name cut', () => {
-  const line = repoLine('a-very-long-repository-name-indeed', { branch: 'dev-branch', changed: 3, ahead: 0, behind: 0 }, 30)
-  expect(line.name.endsWith('…')).toBe(true)
-  expect(`⎇ ${line.name}  ${line.branch}  ${line.detail}`.length <= 30).toBe(true)
+test('a long branch is cut in the middle, and the line keeps the width', () => {
+  const line = repoLine('web-shop', reading(8, 0, 0, 'dev-search-results-duplicate-fixes-and-more'), 40)
+  expect(line.left.trim()).toBe('web-shop')
+  expect(line.middle.startsWith('dev-')).toBe(true)
+  expect(line.middle.includes('…')).toBe(true)
+  expect(line.middle.trimEnd().endsWith('more')).toBe(true)
+  expect((line.left + line.middle + line.right).length).toBe(40)
 })
 
 test('the root cache keeps the newest 200 directories', () => {

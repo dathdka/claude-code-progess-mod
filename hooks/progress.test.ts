@@ -19,9 +19,9 @@ test('no estimate until a task is done or once all are', () => {
 
 test('timing text for running, finished and empty lists', () => {
   expect(timingText(0, 0, 0, false)).toBe('')
-  expect(timingText(5 * MIN, 0, 3, false)).toBe('5m')
-  expect(timingText(12 * MIN, 3, 7, false)).toBe('12m · ~16m left')
-  expect(timingText(20 * MIN, 3, 3, true)).toBe('20m total')
+  expect(timingText(5 * MIN, 0, 3, false)).toBe('')
+  expect(timingText(12 * MIN, 3, 7, false)).toBe('còn khoảng 16m')
+  expect(timingText(20 * MIN, 3, 3, true)).toBe('xong sau 20m')
 })
 
 test('all done needs at least one task and every task completed', () => {

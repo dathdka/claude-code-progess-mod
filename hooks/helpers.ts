@@ -23,16 +23,8 @@ export function parseProgressInput(raw: unknown): Item[] | undefined {
   return items
 }
 
-export const mark = (status: TaskStatus) =>
-  status === 'completed' ? '✔' : status === 'in_progress' ? '▶' : '○'
-
 export const isOk = (ran: { deny?: string; isError?: boolean }) =>
   ran.deny === undefined && ran.isError !== true
-
-/** The elements that are there, without the nulls left by a line with nothing to show. */
-export function present<T>(list: ReadonlyArray<T | null>): T[] {
-  return list.filter((entry): entry is T => entry !== null)
-}
 
 /** The note for the model at the 10th, 20th, 30th… call without a list update while a task is in progress; undefined otherwise. */
 export function staleReminder(idle: number, hasInProgress: boolean): string | undefined {

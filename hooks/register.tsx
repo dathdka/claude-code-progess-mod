@@ -3,7 +3,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Activity, GaugeState, Item, PlanState, PlanView, Repo, Resume, RoadmapPhase, SessionRow, TaskStatus, TrackedPlan } from '../types'
 import { isOk, parseProgressInput, summarize, withReminder } from './helpers'
-import { EMPTY_ACTIVITY, begin, callLabel, end, touchedDirectory } from './activity'
+import { EMPTY_ACTIVITY, begin, end, touchedDirectory } from './activity'
 import { BAND_TICK_MS, DEFAULT_RESUME_MINUTES, DEFAULT_SOUND_SECONDS, GAUGE_STALE_MS, GIT_POLL_MS, LIST_TOOLS, MAX_RESUME_MINUTES, MAX_SOUND_SECONDS, MIN_RESUME_MINUTES, MIN_SOUND_SECONDS, PLAN_MS, POLL_MS, PROGRESS_TOOL, PROGRESS_TOOL_SPEC, TELL_USAGE, USAGE_MS, USAGE_PROMPT } from './constants'
 import { contextAlarm, freshLimitAlerts, limitName, resetText } from './gauges'
 import { newlyWaiting, parseTell, resolveTarget } from './overview'
@@ -21,6 +21,7 @@ import { DEFAULT_ACCOUNTS, parseAccounts } from './accounts'
 import type { Account } from './accounts'
 import { renderBand } from './band'
 import { PANE, renderPane } from './pane'
+import { noteTurn, resetReply } from './reply'
 import { cardLines, endsWithQuestion, firstLine, firstSentence } from './resume'
 import { EMPTY_RESUME } from './share'
 import { appliedPlans } from './planstate'
@@ -161,12 +162,11 @@ async function countCall($: EngineInterface): Promise<number> {
   return counted
 }
 
-/** A call starts: remember it so the pane can name it. */
+/** A call starts: remember it so the pane can count the subagents at work. */
 async function beginCall($: EngineInterface, e: { tool: string; agentId?: string }, id: string): Promise<void> {
   try {
     const now = await $.clock.now()
-    const label = callLabel(e.tool, e as unknown as Record<string, unknown>)
-    await update($, activity, a => begin(a, { id, label, agentId: e.agentId }, now))
+    await update($, activity, a => begin(a, { id, agentId: e.agentId }, now))
   } catch {
     // bookkeeping must never reach the tool call
   }
@@ -437,6 +437,7 @@ export const register: Register = (on, options) => {
       description: 'Follow a Markdown plan file in the pane: /task-progress-plan <absolute path> | off',
     })
     await update($, activity, () => EMPTY_ACTIVITY)
+    await resetReply($)
     await publishNow($)
     const parsed = parseAccounts(accountsConfig, (await $.env.get('HOME')) ?? '')
     accounts = parsed.accounts
@@ -520,8 +521,15 @@ export const register: Register = (on, options) => {
     return next(e)
   }).catch((_$, e, next) => next(e))
 
+  on('turn.start', async ($, e, next) => {
+    if (e.agentId === undefined) await noteTurn($, true)
+
+    return next(e)
+  }).catch((_$, e, next) => next(e))
+
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) {
+      await noteTurn($, false)
       const now = await $.clock.now()
       await setResume($, r => ({ ...notAsking(r), reply: firstSentence(e.answer), asks: endsWithQuestion(e.answer), lastTurnAt: now }))
     }
@@ -530,6 +538,7 @@ export const register: Register = (on, options) => {
   }).catch((_$, e, next) => next(e))
 
   on('session.stop', async ($, e, next) => {
+    await noteTurn($, false)
     const now = await $.clock.now()
     await setResume($, r => ({ ...notAsking(r), lastTurnAt: r.lastPrompt === '' ? r.lastTurnAt : now }))
 

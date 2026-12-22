@@ -38,11 +38,11 @@ test('only five_hour and seven_day limits are kept, once each, in that order', (
   ])
 })
 
-test('the gauges line shows a bar and a figure for each reading', () => {
+test('the gauges line shows a figure for each reading', () => {
   const readings = { context: 62, limits: [{ kind: 'five_hour' as const, percent: 31, resetsAt: undefined }, { kind: 'seven_day' as const, percent: 9, resetsAt: undefined }] }
-  expect(text(formatGauges(readings, NOW))).toBe('ctx ▰▰▰▰▰▱▱▱ 62%   5h ▰▱▱▱ 31%   7d ▱▱▱▱ 9%')
-  expect(text(formatGauges({ context: undefined, limits: readings.limits }, NOW))).toBe('5h ▰▱▱▱ 31%   7d ▱▱▱▱ 9%')
-  expect(text(formatGauges({ context: 100, limits: [] }, NOW))).toBe('ctx ▰▰▰▰▰▰▰▰ 100%')
+  expect(text(formatGauges(readings, NOW))).toBe('context 62%   5h 31%   7d 9%')
+  expect(text(formatGauges({ context: undefined, limits: readings.limits }, NOW))).toBe('5h 31%   7d 9%')
+  expect(text(formatGauges({ context: 100, limits: [] }, NOW))).toBe('context 100%')
 })
 
 test('no reading at all gives no line', () => {
@@ -51,14 +51,14 @@ test('no reading at all gives no line', () => {
 
 test('a figure at 80% or more takes the warning tone, a limit also shows when it resets', () => {
   const tone = (percent: number) => formatGauges({ context: percent, limits: [] }, NOW)?.at(-1)?.tone
-  expect(tone(79)).toBe('text')
+  expect(tone(79)).toBe('muted')
   expect(tone(80)).toBe('warn')
 
   const resetsAt = new Date(NOW + 130 * MINUTE).toISOString()
   const hot = formatGauges({ context: undefined, limits: [{ kind: 'five_hour', percent: 85, resetsAt }] }, NOW)
-  expect(text(hot)).toBe('5h ▰▰▰▱ 85% ↻2h10m')
+  expect(text(hot)).toBe('5h 85%, reset 2h10m')
   const cool = formatGauges({ context: undefined, limits: [{ kind: 'five_hour', percent: 79, resetsAt }] }, NOW)
-  expect(text(cool)).toBe('5h ▰▰▰▱ 79%')
+  expect(text(cool)).toBe('5h 79%')
 })
 
 test('reset text counts up to whole minutes and ignores a missing, junk or past time', () => {
@@ -107,9 +107,9 @@ test('the gauges line gives up its reset times, then 7d, then 5h, to fit the wid
   const resetsAt = new Date(NOW + 130 * MINUTE).toISOString()
   const readings = { context: 85, limits: [{ kind: 'five_hour' as const, percent: 85, resetsAt }, { kind: 'seven_day' as const, percent: 90, resetsAt }] }
   const width = (w: number) => text(formatGauges(readings, NOW, w))
-  expect(width(100)).toBe('ctx ▰▰▰▰▰▰▰▱ 85%   5h ▰▰▰▱ 85% ↻2h10m   7d ▰▰▰▰ 90% ↻2h10m')
-  expect(width(55)).toBe('ctx ▰▰▰▰▰▰▰▱ 85%   5h ▰▰▰▱ 85%   7d ▰▰▰▰ 90%')
-  expect(width(40)).toBe('ctx ▰▰▰▰▰▰▰▱ 85%   5h ▰▰▰▱ 85%')
-  expect(width(20)).toBe('ctx ▰▰▰▰▰▰▰▱ 85%')
-  expect(width(5)).toBe('ctx ▰▰▰▰▰▰▰▱ 85%')
+  expect(width(60)).toBe('context 85%       5h 85%, reset 2h10m    7d 90%, reset 2h10m')
+  expect(width(40)).toBe('context 85%  5h 85%               7d 90%')
+  expect(width(22)).toBe('context 85%     5h 85%')
+  expect(width(15)).toBe('context 85%')
+  expect(width(5)).toBe('context 85%')
 })
