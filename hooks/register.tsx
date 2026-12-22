@@ -1,27 +1,28 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Activity, GaugeState, Item, PlanState, PlanView, Repo, Resume, SessionRow, TaskStatus, TrackedPlan } from '../types'
+import type { AccountQuota, Activity, GaugeState, Item, PlanState, PlanView, Repo, Resume, SessionRow, TaskStatus, TrackedPlan } from '../types'
 import { isOk, parseProgressInput, summarize, withReminder } from './helpers'
 import { EMPTY_ACTIVITY, begin, end, touchedDirectory } from './activity'
 import { BAND_TICK_MS, DEFAULT_RESUME_MINUTES, DEFAULT_SOUND_SECONDS, GAUGE_STALE_MS, GIT_POLL_MS, LIST_TOOLS, MAX_RESUME_MINUTES, MAX_SOUND_SECONDS, MIN_RESUME_MINUTES, MIN_SOUND_SECONDS, PLAN_MS, POLL_MS, PROGRESS_TOOL, PROGRESS_TOOL_SPEC, TELL_USAGE, USAGE_MS, USAGE_PROMPT } from './constants'
-import { contextAlarm, freshLimitAlerts, limitName, resetText } from './gauges'
+import { contextAlarm, freshLimitAlerts, limitName, readingsFromUsage, resetText } from './gauges'
 import { newlyWaiting, parseTell, resolveTarget } from './overview'
 import { MAX_BYTES, NO_ANNOUNCED, freshPhases, isCleanPlanPath, parsePlan, planPathOf, plansOf, shouldResetFocus, touchPlanState, withLedgerState, withParsed } from './plan'
 import type { Announced } from './plan'
 import { phaseNumber } from './planview'
 import { isAllDone } from './progress'
+import { noticeFor, raiseNotice } from './notify'
 import { applyReading, cacheRoot, touchRepo } from './repos'
 import type { RootCache } from './repos'
 import { playDone, soundPath } from './sound'
-import { hasSessionIdChanged, pollSessions, publishProgress, removeRecord, resetSyncState } from './sync'
+import { hasSessionIdChanged, pollSessions, publishProgress, publishQuota, readOwnEntry, readQuotas, removeRecord, resetSyncState } from './sync'
 import { findRoot, logOnce, readLedger, readStatus, readUsage, resetWatchState } from './watch'
 import { DEFAULT_ACCOUNTS, parseAccounts } from './accounts'
 import type { Account } from './accounts'
 import { renderBand } from './band'
 import { PANE, renderPane } from './pane'
 import { cardLines, endsWithQuestion, firstLine, firstSentence } from './resume'
-import { EMPTY_RESUME } from './share'
+import { EMPTY_RESUME, progressRecord } from './share'
 import { appliedPlans } from './planstate'
 
 const activity = atom({ plugin: 'task-progress', key: 'activity' } as const, EMPTY_ACTIVITY as Activity)
@@ -29,6 +30,7 @@ const finishedAt = atom({ plugin: 'task-progress', key: 'finishedAt' } as const,
 const gauges = atom({ plugin: 'task-progress', key: 'gauges' } as const, null as GaugeState | null)
 const idleCalls = atom({ plugin: 'task-progress', key: 'idleCalls' } as const, 0)
 const planAtom = atom({ plugin: 'task-progress', key: 'plan' } as const, null as PlanState | null)
+const quotas = atom({ plugin: 'task-progress', key: 'quotas' } as const, [] as AccountQuota[])
 const repos = atom({ plugin: 'task-progress', key: 'repos' } as const, [] as Repo[])
 const sessions = atom({ plugin: 'task-progress', key: 'sessions' } as const, [] as SessionRow[])
 const startedAt = atom({ plugin: 'task-progress', key: 'startedAt' } as const, 0)
@@ -39,6 +41,7 @@ const viewAtom = atom({ plugin: 'task-progress', key: 'planView' } as const, { v
 
 let isSoundOn = true
 let isWaitSoundOn = false
+let isWaitNotifyOn = true
 /** State of each other session at the last poll (busy, waiting, other); undefined until the first one, which raises no alert. */
 let previousState: Map<string, string> | undefined
 let customSound = ''
@@ -80,6 +83,8 @@ async function refreshSessions($: EngineInterface): Promise<void> {
   isPolling = true
   try {
     if (await hasSessionIdChanged($)) await publishNow($)
+    const known = await readQuotas($, accounts)
+    await update($, quotas, () => known)
     const rows = await pollSessions($, accounts)
     if (rows === undefined) return
     const fresh = newlyWaiting(previousState, rows)
@@ -378,6 +383,9 @@ async function clearAsk($: EngineInterface, tool: string): Promise<void> {
   if (r.isAsking && r.askingTool === tool) await setResume($, notAsking)
 }
 
+/** A list update that worked, in the normal transcript view. */
+const isQuietUpdate = (row: { tool: string; isErrored: boolean; isExpanded?: boolean }): boolean => row.tool === PROGRESS_TOOL && !row.isErrored && row.isExpanded !== true
+
 export const register: Register = (on, options) => {
   isSoundOn = options.isSoundOn !== false
   accountsConfig = typeof options.accounts === 'string' ? options.accounts : DEFAULT_ACCOUNTS
@@ -385,6 +393,7 @@ export const register: Register = (on, options) => {
   resumeAfterMs = Math.min(MAX_RESUME_MINUTES, Math.max(MIN_RESUME_MINUTES, minutes)) * MINUTE_MS
   isCardShown = false
   isWaitSoundOn = options.isWaitSoundOn === true
+  isWaitNotifyOn = options.isWaitNotifyOn !== false
   isContextWarningOn = options.isContextWarningOn !== false
   previousState = undefined
   isPolling = false
@@ -521,6 +530,24 @@ export const register: Register = (on, options) => {
     return next(e)
   }).catch((_$, e, next) => next(e))
 
+  // Raised after each main-thread turn and when a window moves: the figures are the last response's, so their time is now. A poll of an idle session could not tell how old its own are.
+  on('session.measure', async ($, e, next) => {
+    await publishQuota($, readingsFromUsage(e).limits)
+
+    return next(e)
+  }).catch((_$, e, next) => next(e))
+
+  // Claude Code raises these when the user has been away from the keyboard for a while: this adds which session it is and what it waits for.
+  on('classic.Notification', async ($, e, next) => {
+    if (isWaitNotifyOn) {
+      const items = [...(await read($, todos)), ...(await read($, tasks))]
+      const record = progressRecord(await $.session.id(), items, await $.clock.now(), await read($, resumeAtom))
+      await raiseNotice($, noticeFor(e.notification_type, record, await readOwnEntry($, accounts)))
+    }
+
+    return next(e)
+  }).catch((_$, e, next) => next(e))
+
   on('classic.PermissionRequest', async ($, e, next) => {
     const now = await $.clock.now()
     await setResume($, r => ({ ...r, isAsking: true, askingTool: e.tool_name, askingSince: now }))
@@ -628,6 +655,18 @@ export const register: Register = (on, options) => {
   }).catch((_$, e, next) => next(e))
 
   on('ui.render', { component: 'Pane', requestId: PANE }, ($, e) => renderPane($, e))
+
+  // The pane shows the list, so its updates leave no row in the transcript; ctrl+o and a failed update still draw them.
+  on('ui.render', { component: 'ToolUse' }, ($, e, next) => {
+    const { Box } = $.ui.resolve(e)
+
+    return isQuietUpdate(e.props) ? <Box /> : next(e)
+  }).catch((_$, e, next) => next(e))
+  on('ui.render', { component: 'ToolResult' }, ($, e, next) => {
+    const { Box } = $.ui.resolve(e)
+
+    return isQuietUpdate(e.props) ? <Box /> : next(e)
+  }).catch((_$, e, next) => next(e))
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e)

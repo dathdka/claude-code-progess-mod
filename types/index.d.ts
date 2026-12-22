@@ -1,5 +1,6 @@
 export type TaskStatus = 'pending' | 'in_progress' | 'completed'
-export type Item = { id: string; label: string; status: TaskStatus }
+/** One task; `parent` names the part of the work it belongs to, when the list has parts. */
+export type Item = { id: string; label: string; status: TaskStatus; parent?: string }
 
 /** What the pane knows about one other session: the registry's facts joined with its progress record. */
 export type SessionState = 'waiting' | 'busy' | 'other'
@@ -34,6 +35,9 @@ export type Readings = { context: number | undefined; limits: Limit[] }
 /** The last good usage reading and when it was taken, ms since epoch. */
 export type GaugeState = { readings: Readings; at: number }
 
+/** The quota windows of one account directory as one of its sessions last had them from a response, and when (ms since epoch). */
+export type AccountQuota = { account: string; isOwn: boolean; at: number; limits: Limit[] }
+
 /** A tool call of this session or one of its subagents that has started and not yet finished. */
 export type RunningCall = { id: string; agentId: string | undefined; startedAt: number }
 /** What the session is doing: calls in flight and when each subagent was last seen. */
@@ -63,6 +67,6 @@ export type Resume = { lastPrompt: string; reply: string; next: string; asks: bo
 
 declare module 'claude-code' {
   interface PluginState {
-    'task-progress': { todos: Item[]; tasks: Item[]; startedAt: number; finishedAt: number; idleCalls: number; sessions: SessionRow[]; gauges: GaugeState | null; activity: Activity; repos: Repo[]; plan: PlanState | null; planView: PlanView; resume: Resume }
+    'task-progress': { todos: Item[]; tasks: Item[]; startedAt: number; finishedAt: number; idleCalls: number; sessions: SessionRow[]; gauges: GaugeState | null; quotas: AccountQuota[]; activity: Activity; repos: Repo[]; plan: PlanState | null; planView: PlanView; resume: Resume }
   }
 }

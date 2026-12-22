@@ -1,7 +1,8 @@
 import type { EngineInterface } from 'claude-code'
 
-import type { Repo } from '../types'
+import type { Repo, SessionRow } from '../types'
 import { repoLine, repoName } from './repos'
+import type { SessionLine } from './sessiongroups'
 import { COLORS, ruleBetween } from './style'
 import type { PaneLine, Segment, Tone } from './style'
 
@@ -23,15 +24,34 @@ export function repoLines(ui: Ui, repos: { shown: readonly Repo[]; more: number 
 
 /** Rows of coloured pieces, as the session groups and the quota section have them. */
 export function segmentLines(ui: Ui, rows: ReadonlyArray<readonly Segment[]>) {
+  return rows.map(row => segmentLine(ui, row))
+}
+
+function segmentLine(ui: Ui, row: readonly Segment[]) {
   const { Text } = ui
 
-  return rows.map(row => (
+  return (
     <Text wrap="truncate-end">
       {row.map(segment => (
         <Text bold={segment.isBold === true} color={COLORS[segment.tone]}>{segment.text}</Text>
       ))}
     </Text>
-  ))
+  )
+}
+
+/** The rows of a session group; the name of a waiting session is a button. */
+export function sessionLines(ui: Ui, lines: readonly SessionLine[], onPress: (row: SessionRow) => unknown) {
+  const { Button } = ui
+
+  return lines.map(({ cells, press }) =>
+    press === undefined ? (
+      segmentLine(ui, cells)
+    ) : (
+      <Button key={`tell-${press.sessionId}`} plain label={press.name} onPress={() => onPress(press)}>
+        {segmentLine(ui, cells)}
+      </Button>
+    ),
+  )
 }
 
 /** A titled part of the pane: its title with a rule to the edge (or to `right`), and its rows. */

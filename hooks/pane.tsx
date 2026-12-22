@@ -1,9 +1,9 @@
 import { atom, read } from 'claude-code'
 import type { EngineInterface, RenderInput } from 'claude-code'
 
-import type { Activity, GaugeState, Item, Plan, PlanView, Repo, SessionRow } from '../types'
+import type { AccountQuota, Activity, GaugeState, Item, Plan, PlanView, Repo, SessionRow } from '../types'
 import { EMPTY_ACTIVITY, agentsText } from './activity'
-import { listLines, repoLines, section, segmentLines } from './blocks'
+import { listLines, repoLines, section, segmentLines, sessionLines } from './blocks'
 import { DEFAULT_COLUMNS, SIDE_PADDING, STALE_CALLS } from './constants'
 import { quotaRows } from './gauges'
 import { summarize } from './helpers'
@@ -13,6 +13,7 @@ import { currentPhase, mergePlans, phaseDoneCount } from './plan'
 import { appliedPlans, openPhase, showView } from './planstate'
 import { planLines, shownFocus } from './planview'
 import { timingText } from './progress'
+import { fitQuota, otherQuotaRows, ownLimits } from './quota'
 import { visibleRepos } from './repos'
 import { drawScene } from './scene'
 import { sessionGroups } from './sessiongroups'
@@ -20,12 +21,14 @@ import type { GroupId, SessionGroup } from './sessiongroups'
 import { COLORS, GAP, barParts, truncate } from './style'
 import type { PaneLine } from './style'
 import { taskListLines } from './tasklist'
+import { fillTell } from './tell'
 import { WINDOWS } from './world'
 
 const activity = atom({ plugin: 'task-progress', key: 'activity' } as const, EMPTY_ACTIVITY as Activity)
 const finishedAt = atom({ plugin: 'task-progress', key: 'finishedAt' } as const, 0)
 const gauges = atom({ plugin: 'task-progress', key: 'gauges' } as const, null as GaugeState | null)
 const idleCalls = atom({ plugin: 'task-progress', key: 'idleCalls' } as const, 0)
+const quotas = atom({ plugin: 'task-progress', key: 'quotas' } as const, [] as AccountQuota[])
 const repos = atom({ plugin: 'task-progress', key: 'repos' } as const, [] as Repo[])
 const sessions = atom({ plugin: 'task-progress', key: 'sessions' } as const, [] as SessionRow[])
 const startedAt = atom({ plugin: 'task-progress', key: 'startedAt' } as const, 0)
@@ -120,25 +123,35 @@ function headerRow($: EngineInterface, ui: Ui, views: readonly View[], open: Vie
   )
 }
 
+/** The session's own figures and one line per other account; the own windows carry their account's label once another account is shown. */
+async function quotaOf($: EngineInterface, now: number, inner: number) {
+  const readings = (await read($, gauges))?.readings ?? { context: undefined, limits: [] }
+  const known = await read($, quotas)
+  const others = otherQuotaRows(known, now, inner)
+  const label = others.length === 0 ? '' : (known.find(q => q.isOwn)?.account ?? '')
+
+  return { own: quotaRows({ ...readings, limits: ownLimits(known, readings.limits) }, now, inner, label), others }
+}
+
 /** The titled parts around the list, as rows not yet cut to the pane's height: the other sessions in groups, the repositories, the quota. */
 async function partsOf($: EngineInterface, ui: Ui, now: number, inner: number) {
-  const gaugeState = await read($, gauges)
-  const groups = sessionGroups(await read($, sessions), now, inner)
+  const rows = await read($, sessions)
+  const groups = sessionGroups(rows, now, inner)
   const rowsOf = (id: GroupId): number => groups.find(g => g.id === id)?.lines.length ?? 0
   const repoRows = repoLines(ui, visibleRepos(await read($, repos)), inner)
-  const quota = gaugeState === null ? [] : segmentLines(ui, quotaRows(gaugeState.readings, now, inner))
+  const quota = await quotaOf($, now, inner)
 
-  return { groups, repoRows, quota, wanted: { waiting: rowsOf('waiting'), busy: rowsOf('busy'), finished: rowsOf('finished'), repos: repoRows.length, quota: quota.length } }
+  return { rows, groups, repoRows, quota, wanted: { waiting: rowsOf('waiting'), busy: rowsOf('busy'), finished: rowsOf('finished'), repos: repoRows.length, quota: quota.own.length + quota.others.length } }
 }
 
 /** The groups of other sessions that got their rows, above the tabs: those that wait for the user first. */
-function groupsBlock(ui: Ui, groups: readonly SessionGroup[], share: RowShares, inner: number) {
+function groupsBlock($: EngineInterface, ui: Ui, { rows, groups }: { rows: readonly SessionRow[]; groups: readonly SessionGroup[] }, share: RowShares, inner: number) {
   const { Box } = ui
   const shown = groups.filter(g => share[g.id] > 0)
 
   return shown.length === 0 ? null : (
     <Box flexDirection="column" marginBottom={share.gap} flexShrink={0}>
-      {shown.map((g, i) => section(ui, { title: g.title, right: String(g.count), rightTone: g.id === 'waiting' ? 'lamp' : 'muted', lines: segmentLines(ui, g.lines) }, i === 0 ? 0 : 1, inner))}
+      {shown.map((g, i) => section(ui, { title: g.title, right: String(g.count), rightTone: g.id === 'waiting' ? 'lamp' : 'muted', lines: sessionLines(ui, g.lines, row => fillTell($, row, rows)) }, i === 0 ? 0 : 1, inner))}
     </Box>
   )
 }
@@ -168,7 +181,7 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
     <Box flexDirection="column" backgroundColor={COLORS.card} height={height}>
       {scene.node}
       <Box flexDirection="column" flexGrow={1} paddingX={SIDE_PADDING} paddingY={1}>
-        {groupsBlock(ui, parts.groups, share, inner)}
+        {groupsBlock($, ui, parts, share, inner)}
         {headerRow($, ui, views, open, inner)}
         <Text>
           <Text color={COLORS.lamp}>{filled}</Text>
@@ -178,7 +191,7 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
           {listLines(ui, open.draw(share.tasks), index => openPhase($, index))}
         </Box>
         {section(ui, { title: 'Repo', right: '', rightTone: 'muted', lines: parts.repoRows.slice(0, share.repos) }, share.gap, inner)}
-        {section(ui, { title: 'Hạn mức', right: '', rightTone: 'muted', lines: parts.quota.slice(0, share.quota) }, share.gap, inner)}
+        {section(ui, { title: 'Hạn mức', right: '', rightTone: 'muted', lines: segmentLines(ui, fitQuota(parts.quota.own, parts.quota.others, share.quota)) }, share.gap, inner)}
       </Box>
     </Box>
   )

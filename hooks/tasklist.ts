@@ -1,25 +1,64 @@
 import type { Item, TaskStatus } from '../types'
 import { scrolledLines } from './listwindow'
-import { truncate } from './style'
+import { withCount } from './style'
 import type { PaneLine, Tone } from './style'
 
 const MARKS: Readonly<Record<TaskStatus, string>> = { completed: '✓', in_progress: '●', pending: '○' }
 const TONES: Readonly<Record<TaskStatus, Tone>> = { completed: 'dim', in_progress: 'lamp', pending: 'text' }
 
-/** The item to keep in view: the running one, else the next pending one, else the last. */
-function focusOf(items: readonly Item[]): number {
-  const running = items.findIndex(i => i.status === 'in_progress')
-  if (running !== -1) return running
-  const pending = items.findIndex(i => i.status === 'pending')
+const CHILD_INDENT = '  '
 
-  return pending === -1 ? Math.max(0, items.length - 1) : pending
+/** One row of the list: a task (indented under its parent), or a parent with its tasks' count. */
+type Row = { label: string; status: TaskStatus; indent: string; count: string }
+
+const isDone = (item: Item): boolean => item.status === 'completed'
+
+/** A parent runs while one of its tasks does, and is done once all are. */
+function parentStatus(children: readonly Item[]): TaskStatus {
+  if (children.some(c => c.status === 'in_progress')) return 'in_progress'
+
+  return children.every(isDone) ? 'completed' : 'pending'
 }
 
-/** The task list in its own order, one row per task, scrolled to the running one when it is longer than `maxRows`. */
+const taskRow = (item: Item, indent: string): Row => ({ label: item.label, status: item.status, indent, count: '' })
+
+/** The rows in list order: tasks of one parent stand under it where the first of them is, and a finished parent folds to its own row. */
+function rowsOf(items: readonly Item[]): Row[] {
+  return items.flatMap((item, index) => {
+    const { parent } = item
+    if (parent === undefined) return [taskRow(item, '')]
+    if (items.findIndex(i => i.parent === parent) !== index) return []
+    const children = items.filter(i => i.parent === parent)
+    const status = parentStatus(children)
+    const head: Row = { label: parent, status, indent: '', count: `${children.filter(isDone).length} / ${children.length}` }
+
+    return status === 'completed' ? [head] : [head, ...children.map(c => taskRow(c, CHILD_INDENT))]
+  })
+}
+
+/** The row to keep in view: the running task, else the next pending one, else the last row. */
+function focusOf(rows: readonly Row[]): number {
+  const find = (status: TaskStatus) => rows.findIndex(r => r.count === '' && r.status === status)
+  const running = find('in_progress')
+  if (running !== -1) return running
+  const pending = find('pending')
+
+  return pending === -1 ? Math.max(0, rows.length - 1) : pending
+}
+
+/** The task list in its own order, one row per task and per parent, scrolled to the running task when it is longer than `maxRows`. */
 export function taskListLines(items: readonly Item[], maxRows: number, width: number): PaneLine[] {
-  return scrolledLines(items, focusOf(items), maxRows, item => ({
-    text: truncate(`${MARKS[item.status]} ${item.label}`, width),
-    tone: TONES[item.status],
-    isBold: item.status === 'in_progress',
-  }))
+  const rows = rowsOf(items)
+
+  return scrolledLines(rows, focusOf(rows), maxRows, row => {
+    const isParent = row.count !== ''
+    const isRunning = row.status === 'in_progress'
+
+    return {
+      text: withCount(`${row.indent}${MARKS[row.status]} ${row.label}`, row.count, width),
+      // the one gold row is the running task, not the part it belongs to
+      tone: isParent && isRunning ? 'text' : TONES[row.status],
+      isBold: isRunning,
+    }
+  })
 }

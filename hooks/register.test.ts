@@ -2538,3 +2538,128 @@ test('a part with nothing to show has no title, and the pane has no reply field'
   expect((await ui.findAll({ type: 'Input' })).length).toBe(0)
   await ui.unmount()
 })
+
+const quotaFile = (percent: number, at = NOW - 12 * MIN): string =>
+  JSON.stringify({ v: 1, at, rateLimits: [{ kind: 'five_hour', percentUsed: percent }, { kind: 'seven_day', percentUsed: 40 }] })
+const measured = (five: number) => ({ ...gaugeUsage(62, five), changed: ['context', 'rateLimits'] }) as never
+
+test('a response writes the account quota with its time, and a poll of an idle session never does', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  on('ui.status', () => ({ value: undefined }))
+  on('session.measure', (_$, e) => ({ changed: e.changed }))
+  mockUsage(on, { value: gaugeUsage(62) })
+  const disk = mockDisk(on)
+  await boot($)
+  await clock.advance(10 * POLL_MS)
+  expect(disk.files.has(`${ROOT}/task-progress/account.quota`)).toBe(false)
+
+  await $.session.measure(measured(33))
+  const written = JSON.parse(disk.files.get(`${ROOT}/task-progress/account.quota`) ?? '{}')
+  expect(written.at).toBe(NOW + 10 * POLL_MS)
+  expect(written.rateLimits[0].percentUsed).toBe(33)
+})
+
+test('the pane shows the quota of both accounts, also when the other one has no session open', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  on('ui.status', () => ({ value: undefined }))
+  mockUsage(on, { value: gaugeUsage(62, 31) })
+  const disk = mockDisk(on)
+  disk.put(`${HOME}/.claude-b/task-progress/account.quota`, quotaFile(63))
+  disk.put(`${ROOT}/task-progress/account.quota`, quotaFile(35))
+  await boot($)
+  await clock.settle()
+  const ui = await mountOverview($)
+
+  expect(await ui.find({ type: 'Text', text: /^B 5 giờ 63% {2}7 ngày 40% +12m trước$/ })).toBeDefined()
+  // another session of the own account had a later response: its figure stands, under the account's label
+  expect(await ui.find({ type: 'Text', text: /A 5 giờ +35%/ })).toBeDefined()
+  await ui.unmount()
+})
+
+async function noticeSetup($: Engine, on: On) {
+  mock.clock(on, { now: NOW })
+  on('ui.status', () => ({ value: undefined }))
+  const raised: Array<{ title: string | undefined; text: string }> = []
+  on('ui.notify', (_$, e) => {
+    raised.push({ title: e.title, text: e.text })
+
+    return { value: { isSent: true, channel: 'ghostty' } }
+  })
+  on('classic.Notification', () => ({}))
+  const disk = mockDisk(on)
+  answerTurns(on)
+  putOthers(disk)
+  await boot($)
+
+  return raised
+}
+const engineNotice = (notification_type: string) => ({ message: 'Claude is waiting for your input', notification_type }) as never
+
+test('when Claude Code notifies, the waiting session adds its name and what it waits for', async ($, on) => {
+  const raised = await noticeSetup($, on)
+  await $.classic.Notification(engineNotice('idle_prompt'))
+  expect(raised).toEqual([])
+
+  await $.tool.call({ tool: PROGRESS, tasks: [{ subject: 'a', status: 'completed' }], next: 'Waiting for your OK: push' } as never)
+  await $.classic.Notification(engineNotice('idle_prompt'))
+  await $.classic.Notification(engineNotice('plugin_notification'))
+  expect(raised).toEqual([{ title: 'A me', text: 'Waiting for your OK: push' }])
+})
+
+test('the added notification can be turned off', { options: { isWaitNotifyOn: false } }, async ($, on) => {
+  const raised = await noticeSetup($, on)
+  await $.classic.PermissionRequest({ tool_name: 'Bash', tool_input: { command: 'ls' } } as never)
+  await $.classic.Notification(engineNotice('permission_prompt'))
+  expect(raised).toEqual([])
+})
+
+test('pressing a waiting session fills the tell command, and never over what the user typed', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  on('ui.status', () => ({ value: undefined }))
+  const box = { text: '' }
+  const toasts: string[] = []
+  on('prompt.read', () => ({ value: { text: box.text, cursor: 0 } }))
+  on('prompt.fill', (_$, e) => {
+    box.text = e.text
+
+    return { isFilled: true }
+  })
+  on('ui.toast', (_$, e) => {
+    toasts.push(String(e.text))
+
+    return { value: undefined }
+  })
+  const disk = mockDisk(on)
+  putOthers(disk)
+  await boot($)
+  await clock.settle()
+  const ui = await mountOverview($)
+
+  await ui.press({ key: 'tell-a-2' })
+  expect(box.text).toBe('/task-progress-tell "alpha" ')
+  box.text = 'half a thought'
+  await ui.press({ key: 'tell-a-2' })
+  expect(box.text).toBe('half a thought')
+  expect(toasts.length).toBe(1)
+  await ui.unmount()
+})
+
+const mountRow = ($: Engine, component: 'ToolUse' | 'ToolResult', props: Record<string, unknown>) =>
+  $.ui.mount({ plugin: 'task-progress', surface: 'terminal', component, requestId: 't1', props: { tool_use_id: 't1', tool: PROGRESS, input: {}, output: 'Progress updated', isRunning: false, isErrored: false, isInterrupted: false, ...props } as never })
+
+test('a list update leaves no row in the transcript, unless it failed or ctrl+o asks for everything', async ($, on) => {
+  on('ui.render', (_$, e) => ({ type: 'Text', props: {}, children: [`row of ${e.component}`] }) as never)
+  for (const component of ['ToolUse', 'ToolResult'] as const) {
+    const isDrawn = async (props: Record<string, unknown>) => {
+      const ui = await mountRow($, component, props)
+      const row = await ui.find({ type: 'Text', text: /row of/ })
+      await ui.unmount()
+
+      return row !== undefined
+    }
+    expect(await isDrawn({})).toBe(false)
+    expect(await isDrawn({ isErrored: true })).toBe(true)
+    expect(await isDrawn({ isExpanded: true })).toBe(true)
+    expect(await isDrawn({ tool: 'Bash' })).toBe(true)
+  }
+})

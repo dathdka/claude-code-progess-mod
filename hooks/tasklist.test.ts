@@ -30,3 +30,33 @@ test('without a running task the next pending one stays in view, and a finished 
 test('a long name is cut to the width', () => {
   expect(texts([{ id: '1', label: 'x'.repeat(80), status: 'pending' }], 3, 20)).toEqual([`○ ${'x'.repeat(17)}…`])
 })
+
+const child = (id: string, parent: string, status: TaskStatus): Item => ({ id, label: id, status, parent })
+const GROUPED: Item[] = [child('a1', 'Memory', 'completed'), child('a2', 'Memory', 'completed'), child('b1', 'Pane', 'completed'), child('b2', 'Pane', 'in_progress'), item(9, 'pending'), child('c1', 'Docs', 'pending')]
+
+test('tasks with a parent stand under it, a finished parent folds to one line with its count', () => {
+  expect(texts(GROUPED, 20, 20)).toEqual([
+    '✓ Memory       2 / 2',
+    '● Pane         1 / 2',
+    '  ✓ b1',
+    '  ● b2',
+    '○ việc 9',
+    '○ Docs         0 / 1',
+    '  ○ c1',
+  ])
+  const tones = taskListLines(GROUPED, 20, 20).map(l => l.tone)
+  expect(tones).toEqual(['dim', 'text', 'dim', 'lamp', 'text', 'text', 'text'])
+})
+
+test('tasks of one parent stand together where the first of them is, also when others lie between', () => {
+  const mixed = [child('a1', 'A', 'pending'), item(1, 'pending'), child('a2', 'A', 'pending')]
+  expect(texts(mixed, 20, 20)).toEqual(['○ A            0 / 2', '  ○ a1', '  ○ a2', '○ việc 1'])
+})
+
+test('a parent with work done and none running is not shown as untouched work', () => {
+  expect(texts([child('a1', 'A', 'completed'), child('a2', 'A', 'pending')], 20, 20)[0]).toBe('○ A            1 / 2')
+})
+
+test('a grouped list longer than its rows keeps the running task in view', () => {
+  for (const rows of [1, 2, 3, 4, 5]) expect(texts(GROUPED, rows, 20)).toContain('  ● b2')
+})

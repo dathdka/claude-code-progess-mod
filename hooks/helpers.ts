@@ -16,8 +16,9 @@ export function parseProgressInput(raw: unknown): Item[] | undefined {
   for (const [index, entry] of raw.entries()) {
     const subject = (entry as { subject?: unknown } | null)?.subject
     const status = (entry as { status?: unknown } | null)?.status
+    const parent = (entry as { parent?: unknown } | null)?.parent
     if (typeof subject !== 'string' || !STATUSES.includes(status as TaskStatus)) return undefined
-    items.push({ id: String(index), label: subject, status: status as TaskStatus })
+    items.push({ id: String(index), label: subject, status: status as TaskStatus, ...(typeof parent === 'string' && parent.trim() !== '' ? { parent: parent.trim() } : {}) })
   }
 
   return items

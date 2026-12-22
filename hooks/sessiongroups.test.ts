@@ -24,7 +24,7 @@ const row = (over: Partial<SessionRow>): SessionRow => ({
 })
 const waiting = (over: Partial<SessionRow> = {}) => row({ state: 'waiting', status: 'idle', waitKind: 'answer', waitSince: NOW - 4 * MIN, waitFor: 'Chờ OK: push', ...over })
 const finished = (over: Partial<SessionRow> = {}) => row({ state: 'other', status: 'idle', ...over })
-const texts = (rows: SessionRow[], width = 30) => sessionGroups(rows, NOW, width).map(g => [g.id, g.count, ...g.lines.map(l => l.map(s => s.text).join(''))])
+const texts = (rows: SessionRow[], width = 30) => sessionGroups(rows, NOW, width).map(g => [g.id, g.count, ...g.lines.map(l => l.cells.map(s => s.text).join(''))])
 
 test('the sessions are grouped by state, a waiting one also says what it waits for', () => {
   expect(texts([waiting(), row({ name: 'beta' }), finished({ name: 'gamma' })])).toEqual([
