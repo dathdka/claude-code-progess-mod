@@ -1,10 +1,13 @@
 import { atom, read } from 'claude-code'
 import type { EngineInterface, RenderInput } from 'claude-code'
 
-import type { AccountQuota, Activity, GaugeState, Item, Plan, PlanView, Repo, SessionRow } from '../types'
+import type { AccountQuota, Activity, Autonomy, GaugeState, Item, Plan, PlanView, Repo, SessionRow, Watch } from '../types'
 import { EMPTY_ACTIVITY, agentsText } from './activity'
-import { listLines, repoLines, section, segmentLines, sessionLines } from './blocks'
+import { setLevel } from './auto'
+import { LEVELS, NO_AUTONOMY } from './autonomy'
+import { levelRow, listLines, repoLines, section, segmentLines, sessionLines } from './blocks'
 import { DEFAULT_COLUMNS, SIDE_PADDING, STALE_CALLS } from './constants'
+import { watchRows } from './follow'
 import { quotaRows } from './gauges'
 import { summarize } from './helpers'
 import { CHROME_ROWS, DEFAULT_BODY_ROWS, MAX_SCENE_COLUMNS, litWindows, shareRows } from './layout'
@@ -34,6 +37,8 @@ const sessions = atom({ plugin: 'task-progress', key: 'sessions' } as const, [] 
 const startedAt = atom({ plugin: 'task-progress', key: 'startedAt' } as const, 0)
 const tasks = atom({ plugin: 'task-progress', key: 'tasks' } as const, [] as Item[])
 const todos = atom({ plugin: 'task-progress', key: 'todos' } as const, [] as Item[])
+const autonomy = atom({ plugin: 'task-progress', key: 'autonomy' } as const, NO_AUTONOMY as Autonomy)
+const watches = atom({ plugin: 'task-progress', key: 'watches' } as const, [] as Watch[])
 const viewAtom = atom({ plugin: 'task-progress', key: 'planView' } as const, { view: 'todo', focus: null, pressedAt: 0 } as PlanView)
 
 export const PANE = 'task-progress'
@@ -133,15 +138,16 @@ async function quotaOf($: EngineInterface, now: number, inner: number) {
   return { own: quotaRows({ ...readings, limits: ownLimits(known, readings.limits) }, now, inner, label), others }
 }
 
-/** The titled parts around the list, as rows not yet cut to the pane's height: the other sessions in groups, the repositories, the quota. */
+/** The titled parts around the list, as rows not yet cut to the pane's height: the other sessions in groups, what is under watch, the repositories, the quota. */
 async function partsOf($: EngineInterface, ui: Ui, now: number, inner: number) {
   const rows = await read($, sessions)
   const groups = sessionGroups(rows, now, inner)
   const rowsOf = (id: GroupId): number => groups.find(g => g.id === id)?.lines.length ?? 0
   const repoRows = repoLines(ui, visibleRepos(await read($, repos)), inner)
   const quota = await quotaOf($, now, inner)
+  const watched = watchRows(await read($, watches), now, inner)
 
-  return { rows, groups, repoRows, quota, wanted: { waiting: rowsOf('waiting'), busy: rowsOf('busy'), finished: rowsOf('finished'), repos: repoRows.length, quota: quota.own.length + quota.others.length } }
+  return { rows, groups, watched, repoRows, quota, wanted: { waiting: rowsOf('waiting'), busy: rowsOf('busy'), finished: rowsOf('finished'), watches: watched.length, repos: repoRows.length, quota: quota.own.length + quota.others.length } }
 }
 
 /** The groups of other sessions that got their rows, above the tabs: those that wait for the user first. */
@@ -156,7 +162,7 @@ function groupsBlock($: EngineInterface, ui: Ui, { rows, groups }: { rows: reado
   )
 }
 
-/** The pane's drawing: the scene, the other sessions in groups, the tabs over a thin bar, the open view's list, the repositories and the quota. */
+/** The pane's drawing: the scene, the other sessions in groups, the tabs over a thin bar, the open view's list, what is under watch, the repositories, the quota and the automation level. */
 export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
   const ui = $.ui.resolve(e)
   const { Box, Text } = ui
@@ -190,8 +196,10 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
         <Box flexDirection="column" flexGrow={1} marginTop={1}>
           {listLines(ui, open.draw(share.tasks), index => openPhase($, index))}
         </Box>
+        {section(ui, { title: 'Đang theo dõi', right: '', rightTone: 'muted', lines: listLines(ui, parts.watched.slice(0, share.watches)) }, share.gap, inner)}
         {section(ui, { title: 'Repo', right: '', rightTone: 'muted', lines: parts.repoRows.slice(0, share.repos) }, share.gap, inner)}
         {section(ui, { title: 'Hạn mức', right: '', rightTone: 'muted', lines: segmentLines(ui, fitQuota(parts.quota.own, parts.quota.others, share.quota)) }, share.gap, inner)}
+        {levelRow(ui, LEVELS.map(l => l.id), (await read($, autonomy)).level, inner, level => setLevel($, level))}
       </Box>
     </Box>
   )

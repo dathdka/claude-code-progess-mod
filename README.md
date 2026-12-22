@@ -7,7 +7,7 @@ Claude Code mod: a pane that tracks the session's todo/task list with a progress
 - Claude's `TodoWrite` and `TaskCreate`/`TaskUpdate`/`TaskList` calls are picked up automatically.
 - The mod also registers its own tool, `mcp__task-progress__progress`, so the pane works in sessions without those tools. The model sends the full list `{ tasks: [{ subject, status, parent? }] }` at the start of multi-step work and again when a step starts or finishes.
 
-## The pane (v0.17.0)
+## The pane (v0.18.0)
 
 From top to bottom:
 
@@ -24,13 +24,14 @@ From top to bottom:
     ○ README
   ```
 
-- **`Repo` and `Hạn mức`** (context and quota).
+- **`Đang theo dõi`** (what other people have to change), **`Repo`** and **`Hạn mức`** (context and quota).
+- **`Tự động`:** the automation level, always shown; see below.
 
 Each part has a title and a rule; one with nothing to show is not drawn.
 
 One colour, the lamp yellow of the painting's windows, marks progress, the running task, the open tab and a session that waits for you. Red marks warnings only.
 
-A short pane closes blank rows first, then drops the finished sessions, the quota (its bars first, the own figures last), the repositories, the busy sessions, and the ones that wait for you last. The task list keeps up to six rows until all of those are gone.
+A short pane closes blank rows first, then drops the finished sessions, the quota (its bars first, the own figures last), the repositories, the watches, the busy sessions, and the ones that wait for you last. The task list keeps up to six rows until all of those are gone.
 
 ### Scene
 
@@ -82,6 +83,39 @@ Click a session under `Chờ bạn` to put `/task-progress-tell "<its name>"` in
 ### Desktop notification
 
 Claude Code raises its own notification when a permission dialog has waited about 6 seconds, or a finished session about a minute, without a key press. It names neither the session nor the reason, so the waiting session adds a second one through the same channel: `B Fix the order API` / `Waiting for your OK: commit and push`. A finished session that waits for nothing adds none. Mods cannot change or drop the first one. Option `isWaitNotifyOn` (default on) turns the second off.
+
+## Automation level (v0.18.0)
+
+The last row of the pane says how far the session goes without asking you. Click a level to change it:
+
+| Level | Claude may, without asking |
+|---|---|
+| `Hỏi từng bước` | Nothing new: the mod adds no text and stops no command |
+| `Tới push` | Commit on a feature branch and push it, once tests and linter pass |
+| `Tới MR` | The same, and open a merge or pull request into a branch of `prTargets` (default `test`) |
+
+- **One session only:** every session, `/clear` and resume start at `Hỏi từng bước`, and a conversation that was raised before is told that the old level is void. Nothing but a press on the row changes the level.
+- **How Claude learns it:** raising the level sends one short prompt, so work that waited for that approval goes on (it costs a turn). After that a note goes beside each prompt. Lowering it sends nothing and holds at once: commits, pushes and merge requests open a dialog until you write again.
+- **What still asks:** above `Hỏi từng bước`, a merge, a forced push, and any push that is not `git push <remote> <feature branch>` spelled out open a permission dialog. In a turn you did not type (a watch that woke the session, a background task) so do merge requests the level does not cover and commands that match `askPattern`.
+- **Its limit:** the mod reads the text of a shell command. A command inside a script file, or spelled in an unusual way, gets past it. Protect the branches on the server too. The mod only ever adds a question; it never allows a command that Claude Code would stop.
+
+## Watching merge requests and threads (v0.18.0)
+
+With `watchPattern` and `watchCommand` set, the pane watches what a session opened and wakes that session when it changes, so you do not have to type "merged". Both are empty by default, and then nothing is watched.
+
+1. A shell command that matches `watchPattern` succeeds. The mod runs `watchCommand --detect` with `{ "command", "output" }` on standard input. The script prints a JSON array: `[{ "key": "mr g/r:4", "label": "MR !4 r", "args": ["--mr", "g/r:4"] }]`.
+2. Every 2 minutes the mod runs `watchCommand <args> --once`. Exit 3 means nothing yet. Exit 0 comes with one JSON line per event: `{"event": "mr_merged", "target": "test"}`, `mr_closed`, `{"event": "thread_reply", "count": 2}` or `{"event": "http_status", "status": 200}`. Any other exit is a failure, with an optional `{"event": "error", "detail": "…"}`.
+3. An event ends the watch and starts a turn that says what changed (when the prompt cannot enter, the next look tries again). It is news, not an approval, and never quotes what a colleague wrote.
+
+A watch stops after 8 hours or 5 failures in a row; the pane then shows why. Watches end with the session.
+
+| Option | Meaning |
+|---|---|
+| `prTargets` | Branches `Tới MR` may open merge requests into, comma-separated |
+| `prPattern` | Regular expression for your own command that opens a merge request into one of them (`gh` and `glab` are known) |
+| `askPattern` | Regular expression for commands that need you in a turn you did not type |
+| `watchPattern` | Regular expression for commands whose result to watch |
+| `watchCommand` | Path of the watcher script |
 
 ## Band above the prompt (v0.12.0)
 

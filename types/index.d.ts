@@ -65,8 +65,21 @@ export type PlanView = { view: 'todo' | 'plan'; focus: number | null; pressedAt:
 /** What this session publishes so another tab (or this one, after a while) can resume it: `asks` = the last answer ends with a question; `askingTool` = the tool whose permission dialog is open. */
 export type Resume = { lastPrompt: string; reply: string; next: string; asks: boolean; isAsking: boolean; askingTool: string; askingSince: number; lastTurnAt: number }
 
+/** How far the session goes on its own: asks before each step, pushes feature branches, or also opens merge requests. */
+export type Level = 'ask' | 'push' | 'mr'
+/**
+ * The level the user set in the pane. `isRaised` = it was above `ask` at some time in this conversation; `isLowered` = it went back
+ * to `ask` and the user has not written since; `isPersonTurn` = the latest prompt was the user's own.
+ */
+export type Autonomy = { level: Level; isRaised: boolean; isLowered: boolean; isPersonTurn: boolean }
+
+/** Something other people change, as the watcher script names it: `args` are what the script needs to look at it again. */
+export type Found = { key: string; label: string; args: string[] }
+/** A found thing under watch: from when, until when, failed polls in a row, and why it stopped ('' while it runs). */
+export type Watch = Found & { since: number; until: number; failures: number; note: string }
+
 declare module 'claude-code' {
   interface PluginState {
-    'task-progress': { todos: Item[]; tasks: Item[]; startedAt: number; finishedAt: number; idleCalls: number; sessions: SessionRow[]; gauges: GaugeState | null; quotas: AccountQuota[]; activity: Activity; repos: Repo[]; plan: PlanState | null; planView: PlanView; resume: Resume }
+    'task-progress': { todos: Item[]; tasks: Item[]; startedAt: number; finishedAt: number; idleCalls: number; sessions: SessionRow[]; gauges: GaugeState | null; quotas: AccountQuota[]; activity: Activity; repos: Repo[]; plan: PlanState | null; planView: PlanView; resume: Resume; autonomy: Autonomy; wasRaised: boolean; watches: Watch[] }
   }
 }

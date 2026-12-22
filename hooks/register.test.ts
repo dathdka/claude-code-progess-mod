@@ -1806,10 +1806,10 @@ test('with a tracked plan the todo view still draws no more rows than the pane h
   await readPlan($, clock)
   await $.tool.call({ tool: 'TodoWrite', todos: [1, 2, 3, 4].map(n => ({ content: `todo ${n}`, status: 'pending', activeForm: 'x' })) } as never)
   await clock.settle()
-  const ui = await mountPlanPane($, 12)
+  const ui = await mountPlanPane($, 14)
   const taskRows = (await ui.findAll({ type: 'Text', text: /^○ todo \d$/ })).length
 
-  // 12 rows = 5 of chrome, 4 tasks, and a blank row, a title and one row for the repositories
+  // 14 rows = 7 of chrome, 4 tasks, and a blank row, a title and one row for the repositories
   expect(taskRows).toBe(4)
   expect(await ui.find({ type: 'Text', text: /Context/ })).toBeUndefined()
   expect(await textsOf(ui, /sạch$/)).toBe(1)
@@ -2195,7 +2195,7 @@ test('a roadmap file in the project adds no tab', async ($, on) => {
   await readPlan($, clock)
   await clock.advance(5000)
   const ui = await mountPane($)
-  expect((await ui.findAll({ type: 'Button' })).map(b => b.props.label)).toEqual(['Việc', 'Plan'])
+  expect((await ui.findAll({ type: 'Button' })).map(b => b.props.label)).toEqual(['Việc', 'Plan', 'Hỏi từng bước', 'Tới push', 'Tới MR'])
   await ui.unmount()
 })
 
