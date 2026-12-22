@@ -7,7 +7,7 @@ Claude Code mod: a pane that tracks the session's todo/task list with a progress
 - Claude's `TodoWrite` and `TaskCreate`/`TaskUpdate`/`TaskList` calls are picked up automatically.
 - The mod also registers its own tool, `mcp__task-progress__progress`, so the pane works in sessions without those tools. The model sends the full list `{ tasks: [{ subject, status, parent? }] }` at the start of multi-step work and again when a step starts or finishes.
 
-## The pane (v0.18.0)
+## The pane (v0.19.0)
 
 From top to bottom:
 
@@ -24,6 +24,7 @@ From top to bottom:
     ○ README
   ```
 
+- **`Luồng`:** a tab with every task of every session, with a board script set; see below.
 - **`Đang theo dõi`** (what other people have to change), **`Repo`** and **`Hạn mức`** (context and quota).
 - **`Tự động`:** the automation level, always shown; see below.
 
@@ -31,7 +32,7 @@ Each part has a title and a rule; one with nothing to show is not drawn.
 
 One colour, the lamp yellow of the painting's windows, marks progress, the running task, the open tab and a session that waits for you. Red marks warnings only.
 
-A short pane closes blank rows first, then drops the finished sessions, the quota (its bars first, the own figures last), the repositories, the watches, the busy sessions, and the ones that wait for you last. The task list keeps up to six rows until all of those are gone.
+A short pane closes blank rows first, then drops the finished sessions, the quota (its bars first, the own figures last), the repositories, the watches, the busy sessions, and the ones that wait for you last. The task list keeps up to six rows until all of those are gone, the board and the opening screen up to 14.
 
 ### Scene
 
@@ -116,6 +117,37 @@ A watch stops after 8 hours or 5 failures in a row; the pane then shows why. Wat
 | `askPattern` | Regular expression for commands that need you in a turn you did not type |
 | `watchPattern` | Regular expression for commands whose result to watch |
 | `watchCommand` | Path of the watcher script |
+
+## Task board (v0.19.0)
+
+With `flowCommand` set, the pane has a tab `Luồng`: one row per task over all sessions and repositories, under whose turn it is (`Cần bạn`, `Chờ người khác`, `Đang làm`). Tasks whose code has landed fold into one row, `Đã vào master`, that a press unfolds. Each row has five dashes, one per step from work to production, with the current one lit. Empty by default, and then the pane has no such tab.
+
+- **A press on a task** opens its steps, what looks off, and three buttons. `Điền bước kế` puts the next step in the prompt box and never sends it; a draft of yours stays. `Copy link MR` copies the request links. `Đã xong` marks the task done in the script's own state; `Hoàn tác` takes it back.
+- **Opening screen:** a session without tasks shows `Tin mới` (what changed since the last working day) and `Đang kẹt` (tasks that do not move) in the tab `Việc`. They give way to the session's first task.
+- **Session name:** when the session edited a repository whose branch belongs to a task on the board, the next prompt names the session after that task. A name you gave with `/rename` stays.
+
+The mod only draws; the script decides what a task and a step are. It is called as:
+
+| Call | Meaning |
+|---|---|
+| `flowCommand --cached` | Print the last board at once, without reading any source |
+| `flowCommand` | Print the board, at the start and every 2 minutes per session; reading the sources less often is up to the script |
+| `flowCommand --done KEY`, `--undo KEY` | Mark a task done or take that back, then print the board |
+| `flowCommand --watch` | Standard input has the `[{ "key", "label", "args" }]` a watch just started with; print the board |
+
+It prints one JSON object. Times are epoch milliseconds, `step` is 1 to 5 (0 when unknown), `group` is `you`, `other`, `work`, `done` or `landed`, and a step's `state` is `done`, `now`, `todo` or `skipped`:
+
+```json
+{ "v": 1, "at": 1700000000000, "problem": "",
+  "counts": { "todo": 1, "done": 4 },
+  "news": { "since": "since 17:00", "items": [{ "title": "Price tag", "text": "!4 merged into master", "when": "17:24" }] },
+  "tasks": [{ "key": "price-tag", "name": "price-tag", "title": "Show the price tag", "issue": "T-1",
+    "step": 3, "group": "you", "since": 1699990000000, "status": "On test, not in master", "isStuck": false,
+    "trail": [{ "name": "Work", "state": "done", "text": "api", "when": "21/12" }],
+    "notes": [], "links": ["https://git.example/4"], "prompt": "Check price-tag on test", "branches": ["feat/price-tag"] }] }
+```
+
+`problem` says which source failed. A script that fails or prints anything else leaves the last board in place with the reason beside the tabs.
 
 ## Band above the prompt (v0.12.0)
 

@@ -35,6 +35,8 @@ export type RegistryEntry = {
   status: string
   statusSince: number
   startedAt: number
+  /** The user gave the name; false for one Claude Code made up. */
+  isUserNamed: boolean
   /** The label of the account directory it was read from; set by the reader, not by `parseRegistry`. */
   account?: string
 }
@@ -123,6 +125,7 @@ export function parseRegistry(raw: string): RegistryEntry | undefined {
     sessionId: o.sessionId,
     pid: o.pid,
     name: plain(text(o.name)),
+    isUserNamed: text(o.nameSource) === 'user',
     kind: text(o.kind),
     status: plain(text(o.status)),
     statusSince: isCount(o.statusUpdatedAt) ? o.statusUpdatedAt : 0,

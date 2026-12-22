@@ -2,10 +2,14 @@ import type { EngineInterface } from 'claude-code'
 
 import type { Level, Repo, SessionRow } from '../types'
 import { LEVEL_GAP, levelLabels } from './autonomy'
+import type { FlowAct, FlowLine } from './flow'
 import { repoLine, repoName } from './repos'
 import type { SessionLine } from './sessiongroups'
 import { COLORS, ruleBetween } from './style'
 import type { PaneLine, Segment, Tone } from './style'
+
+/** Cells before and between the buttons of an open task. */
+const BUTTON_GAP = 2
 
 /** The elements of the surface the pane is drawn on. */
 type Ui = ReturnType<EngineInterface['ui']['resolve']>
@@ -53,6 +57,33 @@ export function sessionLines(ui: Ui, lines: readonly SessionLine[], onPress: (ro
       </Button>
     ),
   )
+}
+
+/** The rows of the board and of the opening screen: a task's rows open it, the open one's buttons stand in a row of their own. */
+export function flowRows(ui: Ui, lines: readonly FlowLine[], onTask: (key: string) => unknown, onAct: (act: FlowAct, key: string) => unknown) {
+  const { Box, Button, Text } = ui
+
+  return lines.map(({ cells, press, buttons }, index) => {
+    if (buttons !== undefined) {
+      return (
+        <Box gap={BUTTON_GAP} paddingLeft={BUTTON_GAP} flexShrink={0}>
+          {buttons.map(({ act, key, label }) => (
+            <Button key={`${act}-${key}`} plain label={label} onPress={() => onAct(act, key)}>
+              <Text color={COLORS.text} backgroundColor={COLORS.track}>{` ${label} `}</Text>
+            </Button>
+          ))}
+        </Box>
+      )
+    }
+    if (press === undefined) return segmentLine(ui, cells)
+    const isFirst = lines.findIndex(l => l.press === press) === index
+
+    return (
+      <Button key={isFirst ? `task-${press}` : `task-${press}-more`} plain label={cells[0]?.text.trim() ?? press} onPress={() => onTask(press)}>
+        {segmentLine(ui, cells)}
+      </Button>
+    )
+  })
 }
 
 /** A titled part of the pane: its title with a rule to the edge (or to `right`), and its rows. */

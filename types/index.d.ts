@@ -60,7 +60,7 @@ export type TrackedPlan = { path: string; plan: Plan | null; lastTouchedAt: numb
 /** The plan files the session follows, in order of first touch, and whether the user pinned one by hand (touches then add none). */
 export type PlanState = { plans: TrackedPlan[]; isPinned: boolean }
 /** Which view the pane shows, which phase the user moved the focus to (null follows the current phase), and when. */
-export type PlanView = { view: 'todo' | 'plan'; focus: number | null; pressedAt: number }
+export type PlanView = { view: 'todo' | 'flow' | 'plan'; focus: number | null; pressedAt: number }
 
 /** What this session publishes so another tab (or this one, after a while) can resume it: `asks` = the last answer ends with a question; `askingTool` = the tool whose permission dialog is open. */
 export type Resume = { lastPrompt: string; reply: string; next: string; asks: boolean; isAsking: boolean; askingTool: string; askingSince: number; lastTurnAt: number }
@@ -78,8 +78,18 @@ export type Found = { key: string; label: string; args: string[] }
 /** A found thing under watch: from when, until when, failed polls in a row, and why it stopped ('' while it runs). */
 export type Watch = Found & { since: number; until: number; failures: number; note: string }
 
+/** Whose turn a task is: the user's, somebody else's, the session's, or nobody's, since the user just marked it done or its code has landed. */
+export type FlowGroup = 'you' | 'other' | 'work' | 'done' | 'landed'
+/** One step of a task on its way to production, and what is known of it. */
+export type FlowStep = { name: string; state: 'done' | 'now' | 'todo' | 'skipped'; text: string; when: string }
+/** A task as the board script sees it, over every repository it touches. `step` is 1 to 5, 0 when unknown; `name` is what a session that works on it is called. */
+export type FlowTask = { key: string; name: string; title: string; tag: string; step: number; group: FlowGroup; since: number; status: string; isStuck: boolean; trail: FlowStep[]; notes: string[]; links: string[]; prompt: string; branches: string[] }
+export type FlowNews = { title: string; text: string; when: string }
+/** The board as the script last printed it; `at` = when its sources were read, `problem` = the source that failed. */
+export type Board = { at: number; problem: string; tasks: FlowTask[]; todo: number; done: number; newsSince: string; news: FlowNews[] }
+
 declare module 'claude-code' {
   interface PluginState {
-    'task-progress': { todos: Item[]; tasks: Item[]; startedAt: number; finishedAt: number; idleCalls: number; sessions: SessionRow[]; gauges: GaugeState | null; quotas: AccountQuota[]; activity: Activity; repos: Repo[]; plan: PlanState | null; planView: PlanView; resume: Resume; autonomy: Autonomy; wasRaised: boolean; watches: Watch[] }
+    'task-progress': { todos: Item[]; tasks: Item[]; startedAt: number; finishedAt: number; idleCalls: number; sessions: SessionRow[]; gauges: GaugeState | null; quotas: AccountQuota[]; activity: Activity; repos: Repo[]; plan: PlanState | null; planView: PlanView; resume: Resume; autonomy: Autonomy; wasRaised: boolean; watches: Watch[]; board: Board | null; openTask: string; givenName: string }
   }
 }

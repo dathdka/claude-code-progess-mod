@@ -15,17 +15,26 @@ export function tellPrefix(row: SessionRow, rows: readonly SessionRow[]): string
   return `${COMMAND} ${target} `
 }
 
-/** Whether the prompt box holds nothing the user typed. */
-export const isFreeBox = (draft: string): boolean => draft.trim() === '' || UNTOUCHED_FILL.test(draft)
+/** What a press put in the box last; '' before the first one. */
+let lastFill = ''
 
-/** Puts the tell command for `row` in the prompt box; a draft the user typed is kept, and a toast says why nothing changed. */
-export async function fillTell($: EngineInterface, row: SessionRow, rows: readonly SessionRow[]): Promise<void> {
-  const { text } = await $.prompt.read()
-  if (!isFreeBox(text)) {
-    $.ui.toast('Khung prompt đang có chữ: gửi hoặc xóa trước, rồi bấm lại phiên')
+/** Whether the prompt box holds nothing the user typed. */
+export const isFreeBox = (draft: string): boolean => draft.trim() === '' || draft === lastFill || UNTOUCHED_FILL.test(draft)
+
+/** Puts `text` in the prompt box without sending it; a draft the user typed is kept, and a toast says why nothing changed. */
+export async function fillBox($: EngineInterface, text: string): Promise<void> {
+  const draft = await $.prompt.read()
+  if (!isFreeBox(draft.text)) {
+    $.ui.toast('Khung prompt đang có chữ: gửi hoặc xóa trước, rồi bấm lại')
 
     return
   }
-  const { isFilled } = await $.prompt.fill({ text: tellPrefix(row, rows) })
-  if (!isFilled) $.ui.toast('Không điền được vào khung prompt lúc này')
+  const { isFilled } = await $.prompt.fill({ text })
+  if (isFilled) lastFill = text
+  else $.ui.toast('Không điền được vào khung prompt lúc này')
+}
+
+/** Puts the tell command for `row` in the prompt box. */
+export async function fillTell($: EngineInterface, row: SessionRow, rows: readonly SessionRow[]): Promise<void> {
+  await fillBox($, tellPrefix(row, rows))
 }
