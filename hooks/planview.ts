@@ -22,7 +22,7 @@ export function shownFocus(focus: number | null, pressedAt: number, now: number,
   return Math.min(last, Math.max(0, base))
 }
 
-const taskLine = (task: PlanTask, width: number): PaneLine => ({ text: truncate(`${task.isDone ? '✓' : ' '} ${task.name}`, width), tone: task.isDone ? 'dim' : 'text', isBold: false })
+const taskLine = (task: PlanTask, width: number): PaneLine => ({ text: truncate(`${task.isDone ? '✓' : '○'} ${task.name}`, width), tone: task.isDone ? 'dim' : 'text', isBold: false })
 
 /**
  * The tasks of one phase in `maxRows` rows: finished tasks before the current one collapse into one line plus the last
@@ -51,12 +51,12 @@ export function taskLines(plan: Plan, focus: number, maxRows: number, width: num
   return [...head, ...rest.slice(0, room - 1).map(t => taskLine(t, width)), hiddenBelow(rest.length - (room - 1))]
 }
 
-/** One phase's row: its state, name and task count. The open current phase leaves the dot to its running task. */
+/** One phase's row: its state, name and task count. */
 function phaseLine(phase: Phase, index: number, focus: number, current: number, width: number): PaneLine {
   const done = phaseDoneCount(phase)
   const total = phase.tasks.length
   const isDone = done === total
-  const mark = isDone ? '✓' : index === current && index !== focus ? '●' : ' '
+  const mark = isDone ? '✓' : index === current ? '●' : '○'
   const tone: Tone = !isDone && index === current ? 'lamp' : isDone && index !== focus ? 'dim' : 'text'
 
   return { text: withCount(`${mark} ${phase.name}`, `${done} / ${total}`, width), tone, isBold: index === focus, phase: index }

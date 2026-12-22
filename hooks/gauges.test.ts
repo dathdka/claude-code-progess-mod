@@ -1,10 +1,10 @@
 import { expect, test } from 'claude-code/testing'
 
-import { contextAlarm, formatGauges, freshLimitAlerts, limitName, readingsFromUsage, resetText } from './gauges'
+import { contextAlarm, freshLimitAlerts, limitName, quotaRows, readingsFromUsage, resetText } from './gauges'
 
 const NOW = 1_700_000_000_000
 const MINUTE = 60_000
-const text = (segments: ReturnType<typeof formatGauges>): string => (segments ?? []).map(s => s.text).join('')
+const texts = (rows: ReturnType<typeof quotaRows>): string[] => rows.map(row => row.map(s => s.text).join(''))
 
 test('context comes from percent, else from tokens over window, rounded and clamped', () => {
   expect(readingsFromUsage({ context: { tokens: 1, window: 1, percent: 62.4 }, rateLimits: [] }).context).toBe(62)
@@ -38,27 +38,30 @@ test('only five_hour and seven_day limits are kept, once each, in that order', (
   ])
 })
 
-test('the gauges line shows a figure for each reading', () => {
-  const readings = { context: 62, limits: [{ kind: 'five_hour' as const, percent: 31, resetsAt: undefined }, { kind: 'seven_day' as const, percent: 9, resetsAt: undefined }] }
-  expect(text(formatGauges(readings, NOW))).toBe('context 62%   5h 31%   7d 9%')
-  expect(text(formatGauges({ context: undefined, limits: readings.limits }, NOW))).toBe('5h 31%   7d 9%')
-  expect(text(formatGauges({ context: 100, limits: [] }, NOW))).toBe('context 100%')
+const limit = (kind: 'five_hour' | 'seven_day', percent: number, resetsAt?: string) => ({ kind, percent, resetsAt })
+
+test('each reading has a column with its name, its figure and a bar, and the columns fill the width', () => {
+  const rows = quotaRows({ context: 50, limits: [limit('five_hour', 25), limit('seven_day', 0)] }, NOW, 40)
+  const bar = '━'.repeat(12)
+  expect(texts(rows)).toEqual(['Context  50%  5 giờ    25%  7 ngày    0%', `${bar}  ${bar}  ${bar}`])
+  expect(rows[1]?.filter(s => s.tone === 'muted' && s.text.includes('━')).map(s => s.text.length)).toEqual([6, 3])
 })
 
-test('no reading at all gives no line', () => {
-  expect(formatGauges({ context: undefined, limits: [] }, NOW)).toBeUndefined()
+test('a reading that is missing leaves its room to the others, and none at all gives no rows', () => {
+  expect(texts(quotaRows({ context: undefined, limits: [limit('five_hour', 31)] }, NOW, 20))[0]).toBe('5 giờ            31%')
+  expect(quotaRows({ context: undefined, limits: [] }, NOW, 40)).toEqual([])
 })
 
 test('a figure at 80% or more takes the warning tone, a limit also shows when it resets', () => {
-  const tone = (percent: number) => formatGauges({ context: percent, limits: [] }, NOW)?.at(-1)?.tone
-  expect(tone(79)).toBe('muted')
-  expect(tone(80)).toBe('warn')
+  const figureTone = (percent: number) => quotaRows({ context: percent, limits: [] }, NOW, 40)[0]?.at(-1)?.tone
+  expect(figureTone(79)).toBe('text')
+  expect(figureTone(80)).toBe('warn')
+  const barTone = (percent: number) => quotaRows({ context: percent, limits: [] }, NOW, 40)[1]?.[0]?.tone
+  expect([barTone(79), barTone(80)]).toEqual(['muted', 'warn'])
 
   const resetsAt = new Date(NOW + 130 * MINUTE).toISOString()
-  const hot = formatGauges({ context: undefined, limits: [{ kind: 'five_hour', percent: 85, resetsAt }] }, NOW)
-  expect(text(hot)).toBe('5h 85%, reset 2h10m')
-  const cool = formatGauges({ context: undefined, limits: [{ kind: 'five_hour', percent: 79, resetsAt }] }, NOW)
-  expect(text(cool)).toBe('5h 79%')
+  expect(texts(quotaRows({ context: 10, limits: [limit('five_hour', 85, resetsAt)] }, NOW, 40))[2]).toBe(`${' '.repeat(29)}reset 2h10m`)
+  expect(quotaRows({ context: 10, limits: [limit('five_hour', 79, resetsAt)] }, NOW, 40).length).toBe(2)
 })
 
 test('reset text counts up to whole minutes and ignores a missing, junk or past time', () => {
@@ -103,13 +106,13 @@ test('a limit alert fires once per window, again for a later window or after a d
   expect(freshLimitAlerts(new Map(), [at(89)]).fresh).toEqual([])
 })
 
-test('the gauges line gives up its reset times, then 7d, then 5h, to fit the width', () => {
-  const resetsAt = new Date(NOW + 130 * MINUTE).toISOString()
-  const readings = { context: 85, limits: [{ kind: 'five_hour' as const, percent: 85, resetsAt }, { kind: 'seven_day' as const, percent: 90, resetsAt }] }
-  const width = (w: number) => text(formatGauges(readings, NOW, w))
-  expect(width(60)).toBe('context 85%       5h 85%, reset 2h10m    7d 90%, reset 2h10m')
-  expect(width(40)).toBe('context 85%  5h 85%               7d 90%')
-  expect(width(22)).toBe('context 85%     5h 85%')
-  expect(width(15)).toBe('context 85%')
-  expect(width(5)).toBe('context 85%')
+test('a narrow pane drops the last columns, never the first, and no row is wider than the pane', () => {
+  const resetsAt = new Date(NOW + 7000 * MINUTE).toISOString()
+  const readings = { context: 100, limits: [limit('five_hour', 100, resetsAt), limit('seven_day', 100, resetsAt)] }
+  const names = (width: number) => ['Context', '5 giờ', '7 ngày'].filter(n => texts(quotaRows(readings, NOW, width))[0]?.includes(n))
+  expect(names(40)).toEqual(['Context', '5 giờ', '7 ngày'])
+  expect(names(39)).toEqual(['Context', '5 giờ'])
+  expect(names(25)).toEqual(['Context'])
+  for (let width = 12; width < 100; width += 1) for (const row of texts(quotaRows(readings, NOW, width))) expect(row.length).toBeLessThanOrEqual(width)
+  for (const width of [26, 41, 56, 92]) expect(texts(quotaRows(readings, NOW, width)).slice(0, 2).map(r => r.length)).toEqual([width, width])
 })

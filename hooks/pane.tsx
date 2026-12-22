@@ -3,9 +3,9 @@ import type { EngineInterface, RenderInput } from 'claude-code'
 
 import type { Activity, GaugeState, Item, Plan, PlanView, Repo, RoadmapPhase, SessionRow } from '../types'
 import { EMPTY_ACTIVITY, agentsText } from './activity'
-import { listLines, sessionLines, stripLines } from './blocks'
+import { listLines, repoLines, section, segmentLines, sessionLines } from './blocks'
 import { DEFAULT_COLUMNS, SIDE_PADDING, STALE_CALLS } from './constants'
-import { formatGauges } from './gauges'
+import { quotaRows } from './gauges'
 import { summarize } from './helpers'
 import { CHROME_ROWS, DEFAULT_BODY_ROWS, MAX_SCENE_COLUMNS, litWindows, shareRows } from './layout'
 import { visibleRows } from './overview'
@@ -13,7 +13,6 @@ import { currentPhase, mergePlans, phaseDoneCount } from './plan'
 import { appliedPlans, openPhase, showView } from './planstate'
 import { planLines, shownFocus } from './planview'
 import { timingText } from './progress'
-import { replyBlock } from './reply'
 import { visibleRepos } from './repos'
 import { roadmapPhasesOf, roadmapProgress, roadmapRows } from './roadmap'
 import { drawScene } from './scene'
@@ -35,6 +34,8 @@ const todos = atom({ plugin: 'task-progress', key: 'todos' } as const, [] as Ite
 const viewAtom = atom({ plugin: 'task-progress', key: 'planView' } as const, { view: 'todo', focus: null, pressedAt: 0 } as PlanView)
 
 export const PANE = 'task-progress'
+/** Cells between two tabs. */
+const TAB_GAP = 3
 const TAB_LABELS: Readonly<Record<PlanView['view'], string>> = { todo: 'Việc', plan: 'Plan', roadmap: 'Roadmap' }
 const NO_TASKS: readonly PaneLine[] = [
   { text: 'Chưa có việc nào.', tone: 'text', isBold: false },
@@ -89,49 +90,63 @@ async function viewsOf($: EngineInterface, items: readonly Item[], now: number, 
   return [await taskView($, items, now, width), ...(plan === null ? [] : [planView(plan, await read($, viewAtom), now, width)]), ...(roadmap.length === 0 ? [] : [roadmapView])]
 }
 
-/** The line under the bar: the open view's count and note, and the tabs at the right edge when there is more than one view. */
-function headerRow($: EngineInterface, ui: Ui, views: readonly View[], open: View, width: number) {
-  const { Box, Button, Text } = ui
-  const tabs = views.length < 2 ? [] : views
-  const tabsWidth = tabs.reduce((sum, v) => sum + TAB_LABELS[v.id].length + GAP, 0)
+/** The open view's count and note, in at most `width` cells; the note is cut, never the count. */
+function statusText(ui: Ui, open: View, width: number) {
+  const { Text } = ui
   const count = open.total === 0 ? '' : `${open.done} / ${open.total}`
-  const noteRoom = width - count.length - GAP - tabsWidth
+  const lead = count === '' ? '' : `${count}, `
+  const note = open.note !== '' && width - lead.length > 1 ? truncate(open.note, width - lead.length) : ''
 
   return (
-    <Box width={width} justifyContent="space-between" marginY={1} flexShrink={0}>
-      <Text wrap="truncate-end">
-        <Text bold color={COLORS.text}>
-          {count}
-        </Text>
-        {open.note !== '' && noteRoom > 1 && <Text color={open.isWarning ? COLORS.warn : COLORS.muted}>{`${' '.repeat(GAP)}${truncate(open.note, noteRoom)}`}</Text>}
-      </Text>
-      {tabs.length > 0 && (
-        <Box gap={GAP} flexShrink={0}>
-          {tabs.map(v => (
-            <Button key={`tab-${v.id}`} plain label={TAB_LABELS[v.id]} onPress={() => showView($, v.id)}>
-              <Text bold={v.id === open.id} color={v.id === open.id ? COLORS.lamp : COLORS.dim}>
-                {TAB_LABELS[v.id]}
-              </Text>
-            </Button>
-          ))}
-        </Box>
-      )}
+    <Text color={COLORS.muted} wrap="truncate-end">
+      {note === '' ? count : lead}
+      {note !== '' && <Text color={open.isWarning ? COLORS.warn : COLORS.muted}>{note}</Text>}
+    </Text>
+  )
+}
+
+/** The line above the bar: a tab per view (the name alone when there is one view), and the open view's status at the right edge. */
+function headerRow($: EngineInterface, ui: Ui, views: readonly View[], open: View, width: number) {
+  const { Box, Button, Text } = ui
+  const tabsWidth = views.reduce((sum, v) => sum + TAB_LABELS[v.id].length + TAB_GAP, -TAB_GAP)
+  const label = (v: View) => (
+    <Text bold={v.id === open.id} color={v.id === open.id ? COLORS.lamp : COLORS.dim}>
+      {TAB_LABELS[v.id]}
+    </Text>
+  )
+
+  return (
+    <Box width={width} justifyContent="space-between" flexShrink={0}>
+      <Box gap={TAB_GAP} flexShrink={0}>
+        {views.length === 1
+          ? label(open)
+          : views.map(v => (
+              <Button key={`tab-${v.id}`} plain label={TAB_LABELS[v.id]} onPress={() => showView($, v.id)}>
+                {label(v)}
+              </Button>
+            ))}
+      </Box>
+      {statusText(ui, open, width - tabsWidth - GAP)}
     </Box>
   )
 }
 
-/** Lines at the pane's bottom with a blank row above them; nothing when there are none. */
-function bottomBlock(ui: Ui, lines: ReturnType<typeof stripLines>) {
-  const { Box } = ui
+/** The parts below the list: the other sessions, the repositories and the quota, as rows not yet cut to the pane's height. */
+async function sectionsOf($: EngineInterface, ui: Ui, now: number, inner: number) {
+  const all = await read($, sessions)
+  const { shown, more } = visibleRows(all)
+  const gaugeState = await read($, gauges)
+  const waiting = all.filter(s => s.state === 'waiting').length
 
-  return lines.length === 0 ? null : (
-    <Box flexDirection="column" marginTop={1} flexShrink={0}>
-      {lines}
-    </Box>
-  )
+  return {
+    waiting: waiting === 0 ? '' : `${waiting} chờ bạn`,
+    sessions: sessionLines(ui, shown, more, now, inner),
+    repos: repoLines(ui, visibleRepos(await read($, repos)), inner),
+    quota: gaugeState === null ? [] : segmentLines(ui, quotaRows(gaugeState.readings, now, inner)),
+  }
 }
 
-/** The pane's drawing: the scene, a thin bar, one header line, the open view's list, and at the bottom the sessions, repositories, gauges and reply field. */
+/** The pane's drawing: the scene, the tabs over a thin bar, the open view's list, and titled sections for the sessions, the repositories and the quota. */
 export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
   const ui = $.ui.resolve(e)
   const { Box, Text } = ui
@@ -139,43 +154,39 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
   const items = [...(await read($, todos)), ...(await read($, tasks))]
   const available = Math.max(1, e.props.bodyColumns ?? DEFAULT_COLUMNS)
   const inner = Math.max(1, Math.min(MAX_SCENE_COLUMNS, available) - 2 * SIDE_PADDING)
-  const bodyRows = e.props.scroll?.bodyRows ?? e.viewport?.rows ?? DEFAULT_BODY_ROWS
+  // the rows the pane shows, not the window's: a taller drawing would have its bottom cut off
+  const height = e.props.scroll?.bodyRows
+  const bodyRows = height ?? e.viewport?.rows ?? DEFAULT_BODY_ROWS
 
   const views = await viewsOf($, items, now, inner)
   const wantedView = (await read($, viewAtom)).view
   const open = views.find(v => v.id === wantedView) ?? (views[0] as View)
   const { done, total } = summarize(items)
   const scene = await drawScene($, e, available, bodyRows, litWindows(done, total, WINDOWS.length))
-  // without a scene a blank row keeps the bar off the pane's edge
-  const topRows = scene.rows === 0 ? 1 : 0
-
-  const gaugeState = await read($, gauges)
-  const { shown, more } = visibleRows(await read($, sessions))
-  const sessionRows = sessionLines(ui, shown, more, now, inner)
-  const strip = stripLines(ui, gaugeState === null ? undefined : formatGauges(gaugeState.readings, now, inner), visibleRepos(await read($, repos)), inner)
-  const share = shareRows(bodyRows - scene.rows - topRows - CHROME_ROWS, { tasks: open.draw(Number.MAX_SAFE_INTEGER).length, sessions: sessionRows.length, strip: strip.length })
+  const parts = await sectionsOf($, ui, now, inner)
+  const share = shareRows(bodyRows - scene.rows - CHROME_ROWS, {
+    tasks: open.draw(Number.MAX_SAFE_INTEGER).length,
+    sessions: parts.sessions.length,
+    repos: parts.repos.length,
+    quota: parts.quota.length,
+  })
   const { filled, rest } = barParts(open.total === 0 ? 0 : (open.done / open.total) * 100, inner)
-  // the rows the pane shows, not the window's: a taller drawing would have its bottom cut off
-  const height = e.props.scroll?.bodyRows
 
   return (
     <Box flexDirection="column" backgroundColor={COLORS.card} height={height}>
       {scene.node}
-      <Box flexDirection="column" flexGrow={1} paddingX={SIDE_PADDING} paddingTop={topRows} paddingBottom={1}>
+      <Box flexDirection="column" flexGrow={1} paddingX={SIDE_PADDING} paddingY={1}>
+        {headerRow($, ui, views, open, inner)}
         <Text>
           <Text color={COLORS.lamp}>{filled}</Text>
           <Text color={COLORS.track}>{rest}</Text>
         </Text>
-        {headerRow($, ui, views, open, inner)}
-        {/* the reply field grows while a long reply is typed: the list then loses its last rows, never one in the middle */}
-        <Box flexDirection="column" flexGrow={1} flexShrink={1} overflow="hidden">
-          <Box flexDirection="column" flexShrink={0}>
-            {listLines(ui, open.draw(share.tasks), index => openPhase($, index))}
-          </Box>
+        <Box flexDirection="column" flexGrow={1} marginTop={1}>
+          {listLines(ui, open.draw(share.tasks), index => openPhase($, index))}
         </Box>
-        {bottomBlock(ui, sessionRows.slice(0, share.sessions))}
-        {bottomBlock(ui, strip.slice(0, share.strip))}
-        {await replyBlock($, ui, share.reply, inner)}
+        {section(ui, 'Phiên khác', parts.waiting, parts.sessions.slice(0, share.sessions), share.gap, inner)}
+        {section(ui, 'Repo', '', parts.repos.slice(0, share.repos), share.gap, inner)}
+        {section(ui, 'Hạn mức', '', parts.quota.slice(0, share.quota), share.gap, inner)}
       </Box>
     </Box>
   )

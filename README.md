@@ -7,23 +7,18 @@ Claude Code mod: a pane that tracks the session's todo/task list with a progress
 - Claude's `TodoWrite` and `TaskCreate`/`TaskUpdate`/`TaskList` calls are picked up automatically.
 - The mod also registers its own tool, `mcp__task-progress__progress`, so the pane works in sessions without those tools. The model sends the full list `{ tasks: [{ subject, status }] }` at the start of multi-step work and again when a step starts or finishes.
 
-## The pane (v0.14.0)
+## The pane (v0.15.0)
 
 From top to bottom:
 
 - **Scene:** runs to the pane's edges; see below.
-- **Progress:** a thin bar, then one line: `4 / 8  còn khoảng 12m, 2 agent` (tasks done, an estimate of the time left, subagents seen in the last 15 seconds) with the tabs `Việc  Plan  Roadmap` at the right. A tab shows only when its view has something, and none show with the task list alone.
-- **Tasks:** every task in its own order, one row each: `✓` done, `●` running, no mark for what is left. A list longer than its rows scrolls to the running task and counts the rest (`↑ 3 mục`, `↓ 5 mục`).
-- **Other sessions, repositories and gauges**, in columns.
-- **Reply:** a field and the quick replies `ok`, `duyệt`, `A`, `B`, `tiếp tục`.
+- **Tabs and progress:** the tabs `Việc   Plan   Roadmap`, at the right `4 / 8, còn khoảng 12m, 2 agent` (tasks done, an estimate of the time left, subagents seen in the last 15 seconds), and a thin bar under them. A tab shows only when its view has something.
+- **Tasks:** every task in its own order, one row each: `✓` done, `●` running, `○` left to do. A list longer than its rows scrolls to the running task and counts the rest (`↑ 3 mục`, `↓ 5 mục`).
+- **Sections**, each with a title and a rule: `Phiên khác` (the other sessions, with how many wait for you), `Repo` and `Hạn mức` (context and quota). A section with nothing to show is not drawn.
 
 One colour, the lamp yellow of the painting's windows, marks progress, the running task, the open tab and a session that waits for you. Red marks warnings only.
 
-A short pane gives rows up in this order: the reply part turns compact, the gauges and repositories go, then the other sessions, then the reply part. The task list keeps up to ten rows until all of those are gone.
-
-### Replying from the pane
-
-Click the field (or `ctrl+x tab` to it), type and press Enter; or press a quick reply. Either is sent to this session as your own prompt. A reply typed while Claude works waits until the turn ends, and the field says so (`Chờ gửi: …`); one reply can wait at a time. A quick reply is refused while Claude works, since it would answer a question Claude has not asked yet. Permission dialogs cannot be answered from the pane.
+A short pane closes the blank rows between the sections first, then drops the quota from the bottom, then the repositories, then the sessions. The task list keeps up to ten rows until all of those are gone.
 
 ### Scene
 
@@ -62,17 +57,22 @@ A row in yellow is a session that waits for you: a permission dialog is open (`c
 - After `resumeAfterMinutes` idle (default 5, 1-120) the band shows what you last asked, the first sentence of Claude's answer and the `next` step Claude gave the progress tool. It hides on your next prompt. Below 60 columns only the first line shows.
 - `accounts` (default `~/.claude=A,~/.claude-b=B`): which Claude config directories to read. The session's own directory is always read; each session still writes only into its own.
 
-## Repositories and gauges
+## Repositories and quota
 
-Under the sessions the pane shows up to five lines about the running session:
+Under the sessions the pane shows two sections about the running session:
 
 ```
-api-server        dev-search                        1 đổi
-web-shop          dev-search-fixes               8 đổi ↑2
-context 42%       5h 18%              7d 84%, reset 2h10m
+Repo ─────────────────────────────────────────────────
+api-server        dev-search                     1 đổi
+web-shop          dev-search-fixes            8 đổi ↑2
+
+Hạn mức ──────────────────────────────────────────────
+Context      42%  5 giờ        18%  7 ngày         84%
+━━━━━━━━━━━━━━━━  ━━━━━━━━━━━━━━━━  ━━━━━━━━━━━━━━━━━━
+                                           reset 2h10m
 ```
 
-- **Gauges:** context fill and the 5-hour and 7-day quota windows, read from the session usage every 5 seconds. A figure at 80% or more turns red; a quota window that high also shows when it resets. A window with no reading is left out; if reads keep failing the line goes after 30 seconds.
+- **Gauges:** context fill and the 5-hour and 7-day quota windows, read from the session usage every 5 seconds. A figure at 80% or more turns red; a quota window that high also shows when it resets. A window with no reading is left out, and a narrow pane drops the 7-day window first, then the 5-hour one; if reads keep failing the section goes after 30 seconds.
 - **Repositories:** one line per repository the session or a subagent has edited with `Edit`, `Write`, `NotebookEdit` or `MultiEdit` (shell commands do not count): the repository's name, its branch, `N đổi` changed files (tracked changes and untracked files), `sạch` when clean, `↑a`/`↓b` against its upstream. Up to 3 repositories show; from 4 on, 2 show and `và N repo khác` counts the rest. Status is read every 10 seconds with `git --no-optional-locks status`, so it never takes the lock your own git commands need; at most 6 repositories are tracked.
 - **Toasts:** `ctx 82% · consider /compact` once per crossing of 80% (re-armed below 70%), and `5h limit 91% · resets in 40m` once per window at 90%. Option `isContextWarningOn` (default on) turns both off.
 
@@ -81,18 +81,18 @@ context 42%       5h 18%              7d 84%, reset 2h10m
 For a run that follows a long Markdown plan, the pane can show the plan instead of the todo list. A `Plan` tab appears once the session reads, edits or writes a `.md` file in a `plan` or `plans` directory, or after `/task-progress-plan <absolute path to a .md file>`. Every such file the main session touches is tracked (in order of first touch, at most 10, the one touched least recently dropped first) and becomes a phase of one merged plan: a plan with one phase shows as one phase named after it, a plan with several `##` phases adds them as `<plan title>: <phase>` (only when two or more plans have been read; one plan shows its phases as written); the header names the plan, or `N plans`. `/task-progress-plan <path>` replaces the list with that one file and pins it (touches add nothing until `/task-progress-plan off`, which clears the list). A completed `Task N` todo entry marks `Task N` only in the plan the session touched most recently, since numbers repeat across plans. Click the tab, or Tab to it and press Enter; hotkeys are not used.
 
 ```
-41 / 75  Big plan                    Việc  Plan
+Việc   Plan                   41 / 75, Big plan
 
 ✓ Base                                  15 / 15
 ✓ Gauges                                15 / 15
-  Hook & git                            11 / 15
+● Hook & git                            11 / 15
     ✓ 10 việc đã xong
     ✓ Task 41: Hook activity
     ● Task 42: Doing line                 0 / 3
-      Task 43: Git
+    ○ Task 43: Git
       ↓ 2 mục
-  Centre                                 0 / 15
-  Helper                                 0 / 15
+○ Centre                                 0 / 15
+○ Helper                                 0 / 15
 ```
 
 - **How the file is read:** a `###` heading with checkboxes under it is a task (done when all its boxes are ticked); a `##` heading with tasks beneath it is a phase; a `---` line ends a `##` section, so tasks after it (as in the plans under `docs/superpowers/plans/`) form one phase named after the plan; boxes directly under a `##` heading are one-line tasks; code fences are ignored. Limits: 1,000,000 characters, 500 tasks, 12 phases; names are cut to 60 characters.
@@ -108,7 +108,7 @@ When the project has a roadmap, a `Roadmap` tab shows one row per phase, and the
 ```
 ✓ P0    Repo + harness: Godot project, headless CI tests
 ● P2a   Effect engine (triggers, primitives, st…  13 / 18
-  P2b   Corruption levels + mutations + demon dice
+○ P2b   Corruption levels + mutations + demon dice
 ```
 
 - **Where it is looked for:** `roadmap.md` beside each tracked plan file (the one touched most recently first), then `<session cwd>/docs/superpowers/plans/roadmap.md`. The first that holds a roadmap table wins. It is read with the plans, every 5 seconds; a file that vanishes or stops parsing keeps the last reading.

@@ -3,7 +3,7 @@ import { scrolledLines } from './listwindow'
 import { truncate } from './style'
 import type { PaneLine, Tone } from './style'
 
-const MARKS: Readonly<Record<TaskStatus, string>> = { completed: '✓', in_progress: '●', pending: ' ' }
+const MARKS: Readonly<Record<TaskStatus, string>> = { completed: '✓', in_progress: '●', pending: '○' }
 const TONES: Readonly<Record<TaskStatus, Tone>> = { completed: 'dim', in_progress: 'lamp', pending: 'text' }
 
 /** The item to keep in view: the running one, else the next pending one, else the last. */

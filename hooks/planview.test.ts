@@ -25,18 +25,18 @@ test('the focused phase opens in place: its tasks follow its own row, indented, 
   expect(texts(lines)).toEqual([
     '✓ Phase 1                        15 / 15',
     '✓ Phase 2                        15 / 15',
-    '  Phase 3                        11 / 15',
+    '● Phase 3                        11 / 15',
     '    ✓ 10 việc đã xong',
     '    ✓ Task 41: name 41',
     '    ● Task 42: name 42             0 / 3',
-    '      Task 43: name 43',
-    '      Task 44: name 44',
-    '      Task 45: name 45',
-    '  Phase 4                         0 / 15',
-    '  Phase 5                         0 / 15',
+    '    ○ Task 43: name 43',
+    '    ○ Task 44: name 44',
+    '    ○ Task 45: name 45',
+    '○ Phase 4                         0 / 15',
+    '○ Phase 5                         0 / 15',
   ])
   expect(lines[0]?.tone).toBe('dim')
-  expect(lines[2]).toEqual({ text: '  Phase 3                        11 / 15', tone: 'lamp', isBold: true, phase: 2 })
+  expect(lines[2]).toEqual({ text: '● Phase 3                        11 / 15', tone: 'lamp', isBold: true, phase: 2 })
   expect(lines[3]?.phase).toBeUndefined()
   expect(lines.at(-1)?.phase).toBe(4)
 })
@@ -44,7 +44,7 @@ test('the focused phase opens in place: its tasks follow its own row, indented, 
 test('with the focus elsewhere the current phase keeps the dot', () => {
   const lines = planLines(big(41), 4, 2, 12, 40)
   expect(lines.find(l => l.phase === 2)?.text).toMatch(/^● Phase 3/)
-  expect(lines.find(l => l.phase === 4)).toEqual({ text: '  Phase 5                         0 / 15', tone: 'text', isBold: true, phase: 4 })
+  expect(lines.find(l => l.phase === 4)).toEqual({ text: '○ Phase 5                         0 / 15', tone: 'text', isBold: true, phase: 4 })
 })
 
 test('the outline never takes more rows or columns than it has, keeps the focused phase, and one row still shows it', () => {
@@ -66,13 +66,13 @@ test('a plan of one phase named like the plan shows its tasks alone', () => {
 
 test('the focused current phase collapses finished tasks, marks the current one, shows the next and counts the rest', () => {
   const lines = texts(taskLines(big(40), 2, 6, 60))
-  expect(lines).toEqual(['✓ 9 việc đã xong', '✓ Task 40: name 40', '● Task 41: name 41                                     0 / 3', '  Task 42: name 42', '  Task 43: name 43', '  ↓ 2 mục'])
+  expect(lines).toEqual(['✓ 9 việc đã xong', '✓ Task 40: name 40', '● Task 41: name 41                                     0 / 3', '○ Task 42: name 42', '○ Task 43: name 43', '  ↓ 2 mục'])
 })
 
 test('with room for all tasks nothing is hidden, a phase not started shows from its first task', () => {
   expect(texts(taskLines(big(0), 3, 20, 60)).length).toBe(15)
   const lines = texts(taskLines(big(0), 3, 4, 60))
-  expect(lines).toEqual(['● Task 46: name 46                                     0 / 3', '  Task 47: name 47', '  Task 48: name 48', '  ↓ 12 mục'])
+  expect(lines).toEqual(['● Task 46: name 46                                     0 / 3', '○ Task 47: name 47', '○ Task 48: name 48', '  ↓ 12 mục'])
 })
 
 test('a finished phase reads as one line, a single finished task is not collapsed', () => {
