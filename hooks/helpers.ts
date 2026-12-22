@@ -40,3 +40,8 @@ export function withReminder<T extends { context?: readonly string[] }>(ran: T, 
 
   return text === undefined ? ran : { ...ran, context: [...(ran.context ?? []), text] }
 }
+
+/** A tool's result with one more note beside it for the model. */
+export function withContext<T extends { context?: readonly string[] }>(ran: T, note: string): T {
+  return { ...ran, context: [...(ran.context ?? []), note] }
+}

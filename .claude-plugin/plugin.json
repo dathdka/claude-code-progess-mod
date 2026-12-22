@@ -1,6 +1,6 @@
 {
   "name": "task-progress",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "description": "Pane tracking the session's todo/task list with a progress bar and a citadel scene whose windows light as tasks finish",
   "types": "./types/index.d.ts",
   "userConfig": {
@@ -51,6 +51,36 @@
       "title": "Show the resume card after (minutes idle)",
       "description": "The card above the prompt appears once this session has been idle this long (1-120).",
       "default": 5
+    },
+    "prTargets": {
+      "type": "string",
+      "title": "Branches a session may open merge requests into",
+      "description": "Comma-separated. The automation level 'Tới MR' covers a merge or pull request into these branches only.",
+      "default": "test"
+    },
+    "prPattern": {
+      "type": "string",
+      "title": "Own command that opens a merge request (regular expression)",
+      "description": "For a tool other than gh and glab: a shell command that matches opens a merge request into one of the branches above. Empty: none.",
+      "default": ""
+    },
+    "askPattern": {
+      "type": "string",
+      "title": "Commands that always need you (regular expression)",
+      "description": "While the level is above 'Hỏi từng bước', a matching shell command opens a permission dialog in a turn you did not type. Empty: none.",
+      "default": ""
+    },
+    "watchPattern": {
+      "type": "string",
+      "title": "Commands whose result to watch (regular expression)",
+      "description": "After a matching shell command the watcher script is asked what to watch. Empty: nothing is watched.",
+      "default": ""
+    },
+    "watchCommand": {
+      "type": "string",
+      "title": "Watcher script",
+      "description": "Path of an executable that finds what a command opened (--detect) and looks at it (--once). See the README. Empty: nothing is watched.",
+      "default": ""
     }
   }
 }

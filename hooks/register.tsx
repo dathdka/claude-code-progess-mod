@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { AccountQuota, Activity, GaugeState, Item, PlanState, PlanView, Repo, Resume, SessionRow, TaskStatus, TrackedPlan } from '../types'
-import { isOk, parseProgressInput, summarize, withReminder } from './helpers'
+import { isOk, parseProgressInput, summarize, withContext, withReminder } from './helpers'
 import { EMPTY_ACTIVITY, begin, end, touchedDirectory } from './activity'
 import { BAND_TICK_MS, DEFAULT_RESUME_MINUTES, DEFAULT_SOUND_SECONDS, GAUGE_STALE_MS, GIT_POLL_MS, LIST_TOOLS, MAX_RESUME_MINUTES, MAX_SOUND_SECONDS, MIN_RESUME_MINUTES, MIN_SOUND_SECONDS, PLAN_MS, POLL_MS, PROGRESS_TOOL, PROGRESS_TOOL_SPEC, TELL_USAGE, USAGE_MS, USAGE_PROMPT } from './constants'
 import { contextAlarm, freshLimitAlerts, limitName, readingsFromUsage, resetText } from './gauges'
@@ -18,9 +18,11 @@ import { playDone, soundPath } from './sound'
 import { hasSessionIdChanged, pollSessions, publishProgress, publishQuota, readOwnEntry, readQuotas, removeRecord, resetSyncState } from './sync'
 import { findRoot, logOnce, readLedger, readStatus, readUsage, resetWatchState } from './watch'
 import { DEFAULT_ACCOUNTS, parseAccounts } from './accounts'
+import { autoProblem, configureAuto, detectWatches, noteForPrompt, pollWatches, resetAuto, whyAsk } from './auto'
 import type { Account } from './accounts'
 import { renderBand } from './band'
 import { PANE, renderPane } from './pane'
+import { FOLLOW_MS } from './follow'
 import { cardLines, endsWithQuestion, firstLine, firstSentence } from './resume'
 import { EMPTY_RESUME, progressRecord } from './share'
 import { appliedPlans } from './planstate'
@@ -409,6 +411,7 @@ export const register: Register = (on, options) => {
   isReadingPlan = false
   isPlanDirty = false
   announced = NO_ANNOUNCED
+  configureAuto(options)
   resetWatchState()
   resetSyncState()
   customSound = typeof options.soundFile === 'string' ? options.soundFile : ''
@@ -435,8 +438,12 @@ export const register: Register = (on, options) => {
     const parsed = parseAccounts(accountsConfig, (await $.env.get('HOME')) ?? '')
     accounts = parsed.accounts
     if (parsed.skipped.length > 0) await logOnce($, 'accounts entries skipped', new Error(parsed.skipped.join(', ')))
+    if (autoProblem() !== '') await logOnce($, 'automation options', new Error(autoProblem()))
     await refreshSessions($)
     await refreshGauges($)
+    $.clock.every(FOLLOW_MS, () => {
+      void pollWatches($)
+    })
     $.clock.every(POLL_MS, () => {
       void refreshSessions($)
     })
@@ -457,6 +464,7 @@ export const register: Register = (on, options) => {
   })
 
   on('session.end', async ($, e, next) => {
+    await resetAuto($)
     await removeRecord($, e.sessionId)
 
     return next(e)
@@ -487,7 +495,11 @@ export const register: Register = (on, options) => {
       await endCall($, e, id, isOk(ran))
       await clearAsk($, e.tool)
 
-      return e.agentId === undefined && isOk(ran) ? await remind($, ran, counted) : ran
+      if (!isOk(ran)) return ran
+      const note = e.tool === 'Bash' ? await detectWatches($, e, ran.result) : undefined
+      const noted = note === undefined ? ran : withContext(ran, note)
+
+      return e.agentId === undefined ? await remind($, noted, counted) : noted
     } catch (error) {
       await endCall($, e, id, false)
       await clearAsk($, e.tool)
@@ -506,12 +518,25 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
+  // Only tightens: the engine's verdict first, then a question to the user where the level does not cover the command. A guard that fails asks too.
+  on('tool.check', { tool: 'Bash' }, async ($, e, next) => {
+    const verdict = await next(e)
+    const reason = verdict.decision === 'deny' ? undefined : await whyAsk($, e.input)
+
+    return reason === undefined ? verdict : { decision: 'ask' as const, reason: `task-progress: ${reason}` }
+  }).catch(() => ({ decision: 'ask' as const, reason: 'task-progress: không đọc được mức tự động' }))
+
   on('prompt.submit', async ($, e, next) => {
-    if (e.command === undefined) {
+    // a host that names no origin is not the user's hand
+    const origin = e.origin as typeof e.origin | undefined
+    const note = await noteForPrompt($, origin?.kind ?? '')
+    const noted = note === undefined ? e : { ...e, context: [...(e.context ?? []), note] }
+    // a prompt of this mod is not what the user last asked for
+    if (e.command === undefined && !(origin?.kind === 'plugin' && origin.name === $.plugin.name)) {
       await setResume($, r => ({ ...notAsking(r), lastPrompt: firstLine(e.text), reply: '', asks: false, lastTurnAt: 0 }))
     }
 
-    return next(e)
+    return next(noted)
   }).catch((_$, e, next) => next(e))
 
   on('turn.complete', async ($, e, next) => {

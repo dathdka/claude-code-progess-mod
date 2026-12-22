@@ -1,6 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
-import type { Repo, SessionRow } from '../types'
+import type { Level, Repo, SessionRow } from '../types'
+import { LEVEL_GAP, levelLabels } from './autonomy'
 import { repoLine, repoName } from './repos'
 import type { SessionLine } from './sessiongroups'
 import { COLORS, ruleBetween } from './style'
@@ -74,7 +75,7 @@ export function section(ui: Ui, { title, right, rightTone, lines }: Section, gap
 }
 
 /** The list's rows; a row that names a plan phase is a button that opens the phase. */
-export function listLines(ui: Ui, lines: readonly PaneLine[], openPhase: (index: number) => Promise<void>) {
+export function listLines(ui: Ui, lines: readonly PaneLine[], openPhase: (index: number) => unknown = () => undefined) {
   const { Button, Text } = ui
 
   return lines.map(line => {
@@ -93,4 +94,23 @@ export function listLines(ui: Ui, lines: readonly PaneLine[], openPhase: (index:
       </Button>
     )
   })
+}
+
+/** The automation levels side by side, the one in force lit; always drawn, so the user sees how far the session goes on its own. */
+export function levelRow(ui: Ui, levels: readonly Level[], current: Level, inner: number, onPress: (level: Level) => unknown) {
+  const { Box, Button, Text } = ui
+  const { title, labels } = levelLabels(inner)
+
+  return (
+    <Box marginTop={1} gap={LEVEL_GAP} flexShrink={0}>
+      {title !== '' && <Text color={COLORS.dim}>{title}</Text>}
+      {levels.map((level, i) => (
+        <Button key={`level-${level}`} plain label={labels[i] ?? level} onPress={() => onPress(level)}>
+          <Text bold={level === current} color={level === current ? COLORS.lamp : COLORS.dim}>
+            {labels[i] ?? level}
+          </Text>
+        </Button>
+      ))}
+    </Box>
+  )
 }
