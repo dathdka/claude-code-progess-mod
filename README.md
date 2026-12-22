@@ -9,7 +9,11 @@ Claude Code mod: a pane that tracks the session's todo/task list with a progress
 
 The pane shows done/total, percent, elapsed time and an ETA, under a pixel-art citadel scene (an Erdtree at sunset behind a great citadel). The citadel has 16 windows, all dark at rest; they light up as tasks finish and all glow when the list is done. The scene is 96 columns x 16 rows, cropped around the centre in narrower panes and from the top in shorter ones; a pane that is too small shows the text layout alone.
 
-The scene is generated: `python3 tools/gen-world.py [--preview out.png]` rewrites `hooks/world.ts` (needs Python 3 and Pillow).
+In Ghostty and kitty the scene is a painting instead (v0.13.0): the same citadel in full detail, drawn by the terminal from `assets/citadel/NN.png`, where `NN` is the number of lit window groups (0 to 16, the gate last). It keeps its 5:2 shape in the terminal's own cell size, 6 to 16 rows tall, and is centred when that makes it narrower than the pane. Inside tmux, over ssh, in other terminals and in panes too small for it, the cell-art scene above is drawn.
+
+The painting's frames are generated from `tools/art/citadel.webp` (an AI-generated image): `python3 tools/gen-citadel.py [--preview out.png]` (needs Python 3 and Pillow).
+
+The cell-art scene is generated: `python3 tools/gen-world.py [--preview out.png]` rewrites `hooks/world.ts` (needs Python 3 and Pillow).
 
 ## Keeping the list current
 
