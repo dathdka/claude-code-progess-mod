@@ -64,11 +64,8 @@ export type RoadmapPhase = { name: string; status: RoadmapStatus; goal: string; 
 /** What this session publishes so another tab (or this one, after a while) can resume it: `asks` = the last answer ends with a question; `askingTool` = the tool whose permission dialog is open. */
 export type Resume = { lastPrompt: string; reply: string; next: string; asks: boolean; isAsking: boolean; askingTool: string; askingSince: number; lastTurnAt: number }
 
-/** The pane's reply part: whether a turn of the main conversation runs, the text on its way ('' when none), the text a new field starts with, and which field is drawn (a new number gives a new field). */
-export type ReplyState = { isTurnRunning: boolean; pending: string; draft: string; field: number }
-
 declare module 'claude-code' {
   interface PluginState {
-    'task-progress': { todos: Item[]; tasks: Item[]; startedAt: number; finishedAt: number; idleCalls: number; sessions: SessionRow[]; gauges: GaugeState | null; activity: Activity; repos: Repo[]; plan: PlanState | null; planView: PlanView; roadmap: RoadmapPhase[]; resume: Resume; reply: ReplyState }
+    'task-progress': { todos: Item[]; tasks: Item[]; startedAt: number; finishedAt: number; idleCalls: number; sessions: SessionRow[]; gauges: GaugeState | null; activity: Activity; repos: Repo[]; plan: PlanState | null; planView: PlanView; roadmap: RoadmapPhase[]; resume: Resume }
   }
 }

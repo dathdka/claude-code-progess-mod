@@ -5,21 +5,19 @@
 export const COLORS = {
   card: '#171d27',
   text: '#d3d9e2',
-  muted: '#8793a5',
-  dim: '#7a879b',
-  track: '#2c3748',
+  muted: '#94a0b2',
+  dim: '#8390a4',
+  track: '#3a475a',
   lamp: '#ebcb7a',
   warn: '#f2806f',
 } as const
-
-/** The reply field's background, a key of the person's theme and not of the palette: Claude Code draws what is typed there in the theme's own text colour, which is black in a light theme. */
-export const FIELD_BACKGROUND = 'userMessageBackground'
 
 export type Tone = 'text' | 'muted' | 'dim' | 'lamp' | 'warn'
 /** A row of the pane in one colour. `phase` is the index of the plan phase the row names. */
 export type PaneLine = { text: string; tone: Tone; isBold: boolean; phase?: number }
 
 const BAR_CELL = '━'
+const RULE_CELL = '─'
 /** Cells between two columns. */
 export const GAP = 2
 const LEFT_SHARE = 3
@@ -37,8 +35,15 @@ export function barParts(percent: number, width: number): { filled: string; rest
   return { filled: BAR_CELL.repeat(count), rest: BAR_CELL.repeat(width - count) }
 }
 
+/** The rule that runs from a section's title to its right text, or to the edge: what is left of `width`, a blank cell beside each text. */
+export function ruleBetween(title: string, right: string, width: number): string {
+  const taken = title.length + 1 + (right === '' ? 0 : right.length + 1)
+
+  return RULE_CELL.repeat(Math.max(0, width - taken))
+}
+
 /** The first column's width, its gap included: the same for every line of the pane's lower part, so they align. */
-export const leftWidth = (width: number): number => Math.min(LEFT_MAX, Math.floor(width / LEFT_SHARE))
+const leftWidth = (width: number): number => Math.min(LEFT_MAX, Math.floor(width / LEFT_SHARE))
 
 /** Three columns that together fill `width`: the last one ends at the right edge and is dropped when it does not fit. `cutMiddle` shortens the second. */
 export function columns(left: string, middle: string, right: string, width: number, cutMiddle = truncate): { left: string; middle: string; right: string } {

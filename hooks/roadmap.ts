@@ -24,7 +24,7 @@ const GOAL_HEADER = /^(goal|goals|description|summary|objective|scope)$/i
 const MD_LINK = /\]\(([^)\s]+\.md)\)/g
 const DONE = /^(done|complete|completed|finished|shipped|✅|✔️?|x)$/i
 const ACTIVE = /^(in[ _-]?progress|active|wip|doing|current|started|🚧|▶)$/i
-const MARK: Readonly<Record<RoadmapStatus, string>> = { done: '✓', active: '●', pending: ' ' }
+const MARK: Readonly<Record<RoadmapStatus, string>> = { done: '✓', active: '●', pending: '○' }
 const TONE: Readonly<Record<RoadmapStatus, Tone>> = { done: 'dim', active: 'lamp', pending: 'text' }
 
 /** A cell's text without Markdown emphasis, code ticks or link targets. */

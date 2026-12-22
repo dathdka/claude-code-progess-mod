@@ -1,7 +1,7 @@
 import type { Limit, Readings } from '../types'
-import { GAP, leftWidth } from './style'
+import { GAP, barParts, truncate } from './style'
 
-export type Segment = { text: string; tone: 'muted' | 'warn' }
+export type Segment = { text: string; tone: 'text' | 'muted' | 'track' | 'warn' }
 
 /** Percent at which a figure turns to the warning tone and the context toast fires. */
 export const WARN_PERCENT = 80
@@ -9,18 +9,20 @@ export const WARN_PERCENT = 80
 export const REARM_PERCENT = 70
 /** A quota window at or above this raises one toast per window. */
 export const LIMIT_TOAST_PERCENT = 90
-/** Between two figures when the line has no width to fill. */
-const LOOSE_GAP = '   '
+/** The narrowest column that holds `Context 100%`. */
+const MIN_COLUMN = 12
 const MS_PER_MINUTE = 60_000
 const MINUTES_PER_HOUR = 60
 const KINDS: ReadonlyArray<Limit['kind']> = ['five_hour', 'seven_day']
 const NAMES: Readonly<Record<Limit['kind'], string>> = { five_hour: '5h', seven_day: '7d' }
+const COLUMN_NAMES: Readonly<Record<Limit['kind'], string>> = { five_hour: '5 giờ', seven_day: '7 ngày' }
 
 const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 const clamp = (value: number): number => Math.min(100, Math.max(0, Math.round(value)))
 const asObject = (value: unknown): Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
 
+/** A window's short name, for the toasts. */
 export const limitName = (kind: Limit['kind']): string => NAMES[kind]
 
 /** The gauges from `$.session.usage()`'s answer; anything that is not a number in the expected place is left out. */
@@ -53,55 +55,49 @@ export function resetText(resetsAt: string | undefined, now: number): string | u
   return `${Math.floor(minutes / MINUTES_PER_HOUR)}h${String(minutes % MINUTES_PER_HOUR).padStart(2, '0')}m`
 }
 
-const figure = (label: string, percent: number, reset?: string): Segment => ({
-  text: `${label} ${percent}%${reset === undefined ? '' : `, reset ${reset}`}`,
-  tone: percent >= WARN_PERCENT ? 'warn' : 'muted',
-})
+type Column = { name: string; percent: number; reset: string | undefined }
 
-function figuresOf(readings: Readings, now: number, limits: readonly Limit[], isResetShown: boolean): Segment[] {
-  return [
-    ...(readings.context === undefined ? [] : [figure('context', readings.context)]),
-    ...limits.map(l => figure(limitName(l.kind), l.percent, isResetShown && l.percent >= WARN_PERCENT ? resetText(l.resetsAt, now) : undefined)),
+/** The columns that fit `width`, the first always: a narrow pane drops the 7-day window, then the 5-hour one. */
+function columnsFor(readings: Readings, now: number, width: number): Column[] {
+  const all: Column[] = [
+    ...(readings.context === undefined ? [] : [{ name: 'Context', percent: readings.context, reset: undefined }]),
+    ...readings.limits.map(l => ({ name: COLUMN_NAMES[l.kind], percent: l.percent, reset: l.percent >= WARN_PERCENT ? resetText(l.resetsAt, now) : undefined })),
   ]
-}
+  const fitting = Math.floor((width + GAP) / (MIN_COLUMN + GAP))
 
-const spaces = (count: number): Segment => ({ text: ' '.repeat(count), tone: 'muted' })
-
-/** The figures spread over `width` like the pane's other lines: first column, second column, right edge. Undefined when they do not fit. */
-function spread(figures: readonly Segment[], width: number): Segment[] | undefined {
-  const [first, second, third] = figures
-  if (first === undefined) return undefined
-  if (!Number.isFinite(width)) return figures.flatMap((f, i) => (i === 0 ? [f] : [{ text: LOOSE_GAP, tone: 'muted' as const }, f]))
-  if (second === undefined) return first.text.length <= width ? [first] : undefined
-  if (third === undefined) {
-    const gap = width - first.text.length - second.text.length
-
-    return gap < GAP ? undefined : [first, spaces(gap), second]
-  }
-  const firstGap = Math.max(GAP, leftWidth(width) - first.text.length)
-  const secondGap = width - first.text.length - firstGap - second.text.length - third.text.length
-
-  return secondGap < GAP ? undefined : [first, spaces(firstGap), second, spaces(secondGap), third]
+  return all.slice(0, Math.max(1, fitting))
 }
 
 /**
- * The gauges line as coloured pieces, or undefined when there is nothing to show. A line wider than `width`
- * gives up its reset times first, then the 7d window, then the 5h one; the context figure stays.
+ * The quota section as rows of coloured pieces, one column per reading: its name and figure, a bar under them, and, when a hot
+ * window reports it, the time until it resets. No rows without a reading.
  */
-export function formatGauges(readings: Readings, now: number, width = Number.POSITIVE_INFINITY): Segment[] | undefined {
-  const tries = [
-    figuresOf(readings, now, readings.limits, true),
-    figuresOf(readings, now, readings.limits, false),
-    figuresOf(readings, now, readings.limits.slice(0, 1), false),
-    figuresOf(readings, now, [], false),
-  ]
-  for (const figures of tries) {
-    const line = spread(figures, width)
-    if (line !== undefined) return line
-  }
-  const first = tries[1]?.[0]
+export function quotaRows(readings: Readings, now: number, width: number): Segment[][] {
+  const shown = columnsFor(readings, now, width)
+  if (shown.length === 0) return []
+  const base = Math.floor((width - GAP * (shown.length - 1)) / shown.length)
+  // the last column takes the cells left by the division, so it ends at the edge
+  const lastWidth = width - (base + GAP) * (shown.length - 1)
+  const row = (draw: (column: Column, room: number, isHot: boolean) => Segment[]): Segment[] =>
+    shown.flatMap((column, i) => {
+      const cells = draw(column, i === shown.length - 1 ? lastWidth : base, column.percent >= WARN_PERCENT)
 
-  return first === undefined ? undefined : [first]
+      return i === 0 ? cells : [{ text: ' '.repeat(GAP), tone: 'muted' as const }, ...cells]
+    })
+  const figures = row(({ name, percent }, room, isHot) => {
+    const figure = `${percent}%`
+    const nameRoom = Math.max(0, room - figure.length)
+
+    return [{ text: truncate(name, nameRoom).padEnd(nameRoom), tone: 'muted' }, { text: figure, tone: isHot ? 'warn' : 'text' }]
+  })
+  const bars = row(({ percent }, room, isHot) => {
+    const { filled, rest } = barParts(percent, room)
+
+    return [{ text: filled, tone: isHot ? 'warn' : 'muted' }, { text: rest, tone: 'track' }]
+  })
+  const resets = row(({ reset }, room) => [{ text: truncate(reset === undefined ? '' : `reset ${reset}`, room).padStart(room), tone: 'warn' }])
+
+  return shown.some(c => c.reset !== undefined) ? [figures, bars, resets] : [figures, bars]
 }
 
 /** One alarm per crossing of 80%: fires when armed and at or above it, re-arms below 70%, nothing in between. */

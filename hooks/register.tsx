@@ -21,7 +21,6 @@ import { DEFAULT_ACCOUNTS, parseAccounts } from './accounts'
 import type { Account } from './accounts'
 import { renderBand } from './band'
 import { PANE, renderPane } from './pane'
-import { noteTurn, resetReply } from './reply'
 import { cardLines, endsWithQuestion, firstLine, firstSentence } from './resume'
 import { EMPTY_RESUME } from './share'
 import { appliedPlans } from './planstate'
@@ -437,7 +436,6 @@ export const register: Register = (on, options) => {
       description: 'Follow a Markdown plan file in the pane: /task-progress-plan <absolute path> | off',
     })
     await update($, activity, () => EMPTY_ACTIVITY)
-    await resetReply($)
     await publishNow($)
     const parsed = parseAccounts(accountsConfig, (await $.env.get('HOME')) ?? '')
     accounts = parsed.accounts
@@ -521,15 +519,8 @@ export const register: Register = (on, options) => {
     return next(e)
   }).catch((_$, e, next) => next(e))
 
-  on('turn.start', async ($, e, next) => {
-    if (e.agentId === undefined) await noteTurn($, true)
-
-    return next(e)
-  }).catch((_$, e, next) => next(e))
-
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) {
-      await noteTurn($, false)
       const now = await $.clock.now()
       await setResume($, r => ({ ...notAsking(r), reply: firstSentence(e.answer), asks: endsWithQuestion(e.answer), lastTurnAt: now }))
     }
@@ -538,7 +529,6 @@ export const register: Register = (on, options) => {
   }).catch((_$, e, next) => next(e))
 
   on('session.stop', async ($, e, next) => {
-    await noteTurn($, false)
     const now = await $.clock.now()
     await setResume($, r => ({ ...notAsking(r), lastTurnAt: r.lastPrompt === '' ? r.lastTurnAt : now }))
 

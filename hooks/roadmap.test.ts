@@ -100,7 +100,7 @@ test('a phase takes the progress of the plans whose file name has its name as a 
 test('the roadmap view lists every phase with its mark, aligned name, goal and plan progress', () => {
   const phases = [phase('P0', 'done', 'Repo'), phase('P2a', 'active', 'Effect engine and items'), phase('Gate', 'pending', 'Fun test')]
   const lines = roadmapRows(phases, [undefined, { done: 13, total: 18 }, undefined], 10, 40)
-  expect(lines.map(l => l.text)).toEqual(['✓ P0    Repo', '● P2a   Effect engine and items  13 / 18', '  Gate  Fun test'])
+  expect(lines.map(l => l.text)).toEqual(['✓ P0    Repo', '● P2a   Effect engine and items  13 / 18', '○ Gate  Fun test'])
   expect(lines.map(l => l.tone)).toEqual(['dim', 'lamp', 'text'])
   expect(lines[1]?.isBold).toBe(true)
   const narrow = roadmapRows(phases, [undefined, { done: 13, total: 18 }, undefined], 10, 24)
@@ -111,8 +111,8 @@ test('the roadmap view lists every phase with its mark, aligned name, goal and p
 test('a roadmap longer than the rows scrolls to keep the current phase and counts the rest', () => {
   const phases = Array.from({ length: 9 }, (_, i) => phase(`P${i}`, i < 5 ? 'done' : i === 5 ? 'active' : 'pending', 'g'))
   const texts = roadmapRows(phases, [], 5, 40).map(l => l.text)
-  expect(texts).toEqual(['  ↑ 4 mục', '✓ P4  g', '● P5  g', '  P6  g', '  ↓ 2 mục'])
-  expect(roadmapRows(phases, [], 2, 40).map(l => l.text)).toEqual(['● P5  g', '  P6  g'])
+  expect(texts).toEqual(['  ↑ 4 mục', '✓ P4  g', '● P5  g', '○ P6  g', '  ↓ 2 mục'])
+  expect(roadmapRows(phases, [], 2, 40).map(l => l.text)).toEqual(['● P5  g', '○ P6  g'])
   expect(roadmapRows(phases, [], 9, 40).length).toBe(9)
   expect(roadmapRows(phases, [], 3, 40).map(l => l.text)).toEqual(['  ↑ 5 mục', '● P5  g', '  ↓ 3 mục'])
 })

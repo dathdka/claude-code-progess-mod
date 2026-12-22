@@ -49,27 +49,26 @@ test('lit windows never go down as tasks finish', () => {
   }
 })
 
-const WANT = { tasks: 8, sessions: 2, strip: 3 }
+const WANT = { tasks: 8, sessions: 2, repos: 1, quota: 2 }
 
-test('a roomy pane gives everyone their rows and the reply field its full height', () => {
-  expect(shareRows(30, WANT)).toEqual({ reply: 'full', sessions: 2, strip: 3, tasks: 17 })
+test('a roomy pane gives every section its rows with two blank rows above each, and the list the rest', () => {
+  expect(shareRows(30, WANT)).toEqual({ gap: 2, sessions: 2, repos: 1, quota: 2, tasks: 16 })
 })
 
-test('a tighter pane makes the reply compact, then drops strip lines from the bottom, then the sessions, before it hides a task', () => {
-  expect(shareRows(19, WANT)).toEqual({ reply: 'compact', sessions: 2, strip: 3, tasks: 9 })
-  expect(shareRows(16, WANT)).toEqual({ reply: 'compact', sessions: 2, strip: 1, tasks: 8 })
-  expect(shareRows(14, WANT)).toEqual({ reply: 'compact', sessions: 2, strip: 0, tasks: 8 })
-  expect(shareRows(12, WANT)).toEqual({ reply: 'compact', sessions: 0, strip: 0, tasks: 9 })
-  expect(shareRows(9, WANT)).toEqual({ reply: 'none', sessions: 0, strip: 0, tasks: 9 })
-  expect(shareRows(0, WANT)).toEqual({ reply: 'none', sessions: 0, strip: 0, tasks: 1 })
+test('a tighter pane closes the gaps, then drops the quota, the repositories and the sessions, before it hides a task', () => {
+  expect(shareRows(21, WANT)).toEqual({ gap: 1, sessions: 2, repos: 1, quota: 2, tasks: 10 })
+  expect(shareRows(18, WANT)).toEqual({ gap: 1, sessions: 2, repos: 1, quota: 1, tasks: 8 })
+  expect(shareRows(16, WANT)).toEqual({ gap: 1, sessions: 2, repos: 1, quota: 0, tasks: 9 })
+  expect(shareRows(14, WANT)).toEqual({ gap: 1, sessions: 2, repos: 0, quota: 0, tasks: 10 })
+  expect(shareRows(11, WANT)).toEqual({ gap: 1, sessions: 0, repos: 0, quota: 0, tasks: 11 })
+  expect(shareRows(0, WANT)).toEqual({ gap: 1, sessions: 0, repos: 0, quota: 0, tasks: 1 })
 })
 
 test('a long list keeps ten rows, not the whole pane, and the parts never exceed the room', () => {
-  expect(shareRows(24, { tasks: 40, sessions: 2, strip: 3 })).toEqual({ reply: 'full', sessions: 2, strip: 3, tasks: 11 })
+  expect(shareRows(24, { ...WANT, tasks: 40 })).toEqual({ gap: 2, sessions: 2, repos: 1, quota: 2, tasks: 10 })
   for (let room = 1; room < 40; room += 1) {
     const got = shareRows(room, WANT)
-    const reply = got.reply === 'full' ? 6 : got.reply === 'compact' ? 3 : 0
-    const used = reply + (got.sessions > 0 ? got.sessions + 1 : 0) + (got.strip > 0 ? got.strip + 1 : 0) + got.tasks
-    expect(used).toBe(room)
+    const sections = [got.sessions, got.repos, got.quota].reduce((sum, rows) => sum + (rows > 0 ? rows + 1 + got.gap : 0), 0)
+    expect(sections + got.tasks).toBe(room)
   }
 })
