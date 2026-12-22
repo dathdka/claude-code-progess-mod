@@ -34,7 +34,7 @@ test('a task with an unsafe key is left out, control characters and links that a
 })
 
 test('the tasks stand under whose turn it is, each with its steps and what it waits for', () => {
-  const rows = texts(flowLines(board([task('a'), task('b', { group: 'other', step: 2, status: 'Waits for a merge' })], { todo: 1, done: 4 }), '', NOW, WIDTH, 40))
+  const rows = texts(flowLines(board([task('a'), task('b', { group: 'other', step: 2, status: 'Waits for a merge' })], { todo: 1, done: 4 }), '', NOW, WIDTH))
   expect(rows[0]).toMatch(/^Cần bạn ─+ 1$/)
   expect(rows[1]).toMatch(/^Title of a +1 ngày$/)
   expect(rows[2]).toBe('━━ ━━ ━━ ━━ ━━  On test, not in master')
@@ -44,19 +44,19 @@ test('the tasks stand under whose turn it is, each with its steps and what it wa
 })
 
 test('the step the task is at is the one lit piece of its track', () => {
-  const line = flowLines(board([task('a', { step: 3 })]), '', NOW, WIDTH, 40)[2]
+  const line = flowLines(board([task('a', { step: 3 })]), '', NOW, WIDTH)[2]
   const tones = line?.cells.filter(c => c.text.trim() === '━━').map(c => c.tone)
   expect(tones).toEqual(['muted', 'muted', 'lamp', 'track', 'track'])
 })
 
 test('a stuck task shows its age as a warning, a task without a date its tag', () => {
-  const lines = flowLines(board([task('a', { isStuck: true, since: NOW - 11 * DAY }), task('T-9', { since: 0, tag: 'T-9' })]), '', NOW, WIDTH, 40)
+  const lines = flowLines(board([task('a', { isStuck: true, since: NOW - 11 * DAY }), task('T-9', { since: 0, tag: 'T-9' })]), '', NOW, WIDTH)
   expect(lines[1]?.cells.find(c => c.text.includes('11 ngày'))?.tone).toBe('warn')
   expect(texts(lines).some(r => r.endsWith('T-9'))).toBe(true)
 })
 
 test('an open task shows every step, its notes and its buttons', () => {
-  const lines = flowLines(board([task('a', { notes: ['!7 is still open'] })]), 'a', NOW, WIDTH, 40)
+  const lines = flowLines(board([task('a', { notes: ['!7 is still open'] })]), 'a', NOW, WIDTH)
   const rows = texts(lines)
   expect(rows[2]).toMatch(/^ {2}✓ Work +api +01\/12$/)
   expect(rows[3]).toMatch(/^ {2}● Check/)
@@ -66,44 +66,33 @@ test('an open task shows every step, its notes and its buttons', () => {
 })
 
 test('a task without links has no copy button, and one just marked done offers to undo', () => {
-  const buttons = (t: FlowTask) => flowLines(board([t]), t.key, NOW, WIDTH, 40).find(l => l.buttons)?.buttons?.map(b => b.act)
+  const buttons = (t: FlowTask) => flowLines(board([t]), t.key, NOW, WIDTH).find(l => l.buttons)?.buttons?.map(b => b.act)
   expect(buttons(task('a', { links: [] }))).toEqual(['fill', 'done'])
   expect(buttons(task('a', { group: 'done' }))).toEqual(['undo'])
 })
 
-test('a short pane drops the blank rows first and then says how many rows are hidden, the open task in view', () => {
-  const many = Array.from({ length: 8 }, (_, i) => task(`t${i}`))
-  const full = flowLines(board(many), '', NOW, WIDTH, 99)
-  const tight = flowLines(board(many), '', NOW, WIDTH, full.length - 3)
-  expect(texts(tight)).not.toContain('')
-  const cut = texts(flowLines(board(many), 't6', NOW, WIDTH, 12))
-  expect(cut).toHaveLength(12)
-  expect(cut.some(r => r.startsWith('Title of t6'))).toBe(true)
-  expect(cut.some(r => /[↑↓] còn nữa/.test(r))).toBe(true)
+test('opening a task moves no row above it, and leaves the rows after it in their order', () => {
+  const b = board(Array.from({ length: 8 }, (_, i) => task(`t${i}`)))
+  const closed = texts(flowLines(b, '', NOW, WIDTH))
+  const open = texts(flowLines(b, 't4', NOW, WIDTH))
+  const at = closed.findIndex(r => r.startsWith('Title of t4'))
+  expect(open.slice(0, at + 1)).toEqual(closed.slice(0, at + 1))
+  expect(open.slice(open.findIndex(r => r.startsWith('Title of t5')))).toEqual(closed.slice(closed.findIndex(r => r.startsWith('Title of t5'))))
 })
 
-test('the heading above the first task stays when that task opens in a short pane', () => {
-  const cut = texts(flowLines(board(Array.from({ length: 8 }, (_, i) => task(`t${i}`))), 't0', NOW, WIDTH, 12))
-  expect(cut[0]).toMatch(/^Cần bạn /)
-  expect(cut).toHaveLength(12)
-})
-
-test('in a short pane the news leave room for the stuck tasks', () => {
-  const news = Array.from({ length: 6 }, (_, i) => ({ title: `N${i}`, text: 'merged', when: '09:00' }))
-  const rows = texts(openingLines(board([task('a', { isStuck: true }), task('b', { isStuck: true })], { news }), NOW, WIDTH, 12))
-  expect(rows.length).toBeLessThanOrEqual(12)
-  expect(rows.some(r => r.startsWith('Đang kẹt'))).toBe(true)
-  expect(rows.some(r => r.startsWith('Title of b'))).toBe(true)
-  expect(rows.some(r => /↓ còn nữa/.test(r))).toBe(true)
+test('a blank row parts one task from the next, and every task is there', () => {
+  const rows = texts(flowLines(board(Array.from({ length: 30 }, (_, i) => task(`t${i}`))), '', NOW, WIDTH))
+  expect(rows.filter(r => r.startsWith('Title of'))).toHaveLength(30)
+  expect(rows.every((r, i) => i < 2 || !r.startsWith('Title of') || rows[i - 1] === ' ')).toBe(true)
 })
 
 test('the tasks whose code has landed are one folded row that a press unfolds', () => {
   const b = board([task('a'), task('b', { group: 'landed', step: 5 }), task('c', { group: 'landed', step: 5 })])
-  const folded = flowLines(b, '', NOW, WIDTH, 40)
+  const folded = flowLines(b, '', NOW, WIDTH)
   expect(texts(folded).some(r => /^Đã vào master ─+ 2 ▸$/.test(r))).toBe(true)
   expect(folded.find(l => textOf(l).startsWith('Đã vào master'))?.press).toBe(LANDED)
   expect(texts(folded).some(r => /Title of [bc]/.test(r))).toBe(false)
-  const open = texts(flowLines(b, LANDED, NOW, WIDTH, 40))
+  const open = texts(flowLines(b, LANDED, NOW, WIDTH))
   expect(open.filter(r => /Title of [bc]/.test(r))).toHaveLength(2)
   expect(open.some(r => /^Đã vào master ─+ 2 ▾$/.test(r))).toBe(true)
   expect(flowNote(b, NOW).text).toMatch(/^1 việc/)
@@ -116,8 +105,8 @@ test('a press opens and closes a task; a landed one closes back to its unfolded 
 })
 
 test('an empty board says so', () => {
-  expect(texts(flowLines(board([]), '', NOW, WIDTH, 40))[0]).toBe('Không có việc nào đang mở.')
-  expect(texts(flowLines(null, '', NOW, WIDTH, 40))[0]).toBe('Đang đọc branch và MR…')
+  expect(texts(flowLines(board([]), '', NOW, WIDTH))[0]).toBe('Không có việc nào đang mở.')
+  expect(texts(flowLines(null, '', NOW, WIDTH))[0]).toBe('Đang đọc branch và MR…')
 })
 
 test('the note counts the open tasks and tells the age, or the problem', () => {
@@ -126,14 +115,14 @@ test('the note counts the open tasks and tells the age, or the problem', () => {
 })
 
 test('the opening shows the news and the stuck tasks, and nothing when there is neither', () => {
-  const lines = openingLines(board([task('a', { isStuck: true })], { news: [{ title: 'B', text: 'merged into master', when: '17:24' }] }), NOW, WIDTH, 40)
+  const lines = openingLines(board([task('a', { isStuck: true })], { news: [{ title: 'B', text: 'merged into master', when: '17:24' }] }), NOW, WIDTH)
   const rows = texts(lines)
   expect(rows[0]).toMatch(/^Tin mới ─+ 1$/)
   expect(rows[1]).toMatch(/^B +17:24$/)
   expect(rows[2]).toBe('  merged into master')
   expect(rows.some(r => /^Đang kẹt ─+ 1$/.test(r))).toBe(true)
   expect(lines.find(l => textOf(l).startsWith('Title of a'))?.press).toBe('a')
-  expect(openingLines(board([task('a')]), NOW, WIDTH, 40)).toEqual([])
+  expect(openingLines(board([task('a')]), NOW, WIDTH)).toEqual([])
 })
 
 test('a session is named after the task whose branch it edits, unless the user named it', () => {

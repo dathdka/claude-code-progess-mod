@@ -537,8 +537,10 @@ test('the pane lists the other sessions: who waits, how far each got, what a bus
   await clock.settle()
 
   expect(await ui.find({ type: 'Text', text: /alpha/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /^Chờ bạn ─+ 1$/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /alpha +4m$/ })).toBeDefined()
+  // the one that waits is the advice at the top, and is not told a second time
+  expect(await ui.find({ type: 'Text', text: /^Nên làm tiếp ─+ 4m$/ })).toBeDefined()
+  expect(await ui.findAll({ type: 'Text', text: /^Trả lời phiên alpha$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /hờ bạn ─/ })).toBeUndefined()
   expect(await ui.find({ type: 'Text', text: /Đang dở: reviewing/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /^Đang chạy ─+ 1$/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /beta/ })).toBeDefined()
@@ -752,7 +754,7 @@ test('a toast that fails never breaks the poll: the jingle still plays', { optio
   await clock.settle()
   const ui = await mountOverview($)
 
-  expect(await ui.find({ type: 'Text', text: /Chờ bạn/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Trả lời phiên alpha/ })).toBeDefined()
   expect(disk.played.length).toBe(1)
   await ui.unmount()
 })
@@ -2354,7 +2356,7 @@ test('the band lists the other account\'s waiting session and no card while acti
   await ui.unmount()
 })
 
-test('the card appears after five idle minutes and goes on the next prompt', async ($, on) => {
+test('the card appears after ten idle minutes and goes on the next prompt', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
   on('ui.status', () => ({ value: undefined }))
   mockDisk(on)
@@ -2364,7 +2366,7 @@ test('the card appears after five idle minutes and goes on the next prompt', asy
   await $.turn.complete({ answer: 'Đã sửa.', durationMs: 1, isAborted: false, turnId: 't', reason: 'answer' } as never)
   const ui = await mountBand($)
 
-  await clock.advance(4 * MIN)
+  await clock.advance(9 * MIN)
   expect(await ui.find({ type: 'Text', text: /Bạn hỏi/ })).toBeUndefined()
   await clock.advance(1 * MIN + 30_000)
   expect(await ui.find({ type: 'Text', text: /Bạn hỏi: "kiểm lại MR"/ })).toBeDefined()
@@ -2513,28 +2515,30 @@ test('no line of the pane wraps, whatever the names hold (wide characters)', asy
   await ui.unmount()
 })
 
-test('each part has its own title as wide as the pane, the sessions that wait for you above the tabs', async ($, on) => {
+test('each part has its own title as wide as the pane, the sessions that wait for you under the list', async ($, on) => {
   mockUsage(on, { value: gaugeUsage(62) })
   const { clock, disk } = await repoSetup($, on)
   gitWorld(disk, { '/w/a': '/w/a' }, { '/w/a': '## main\n' })
   disk.put(`${ROOT}/sessions/2.json`, registryFile({ pid: 2, sessionId: 'a-2', name: 'alpha', status: 'busy' }))
   disk.put(`${ROOT}/task-progress/a-2.json`, recordFile({ sessionId: 'a-2', waiting: 'permission', waitingSince: NOW }))
+  disk.put(`${ROOT}/sessions/3.json`, registryFile({ pid: 3, sessionId: 'b-3', name: 'beta', status: 'busy' }))
+  disk.put(`${ROOT}/task-progress/b-3.json`, recordFile({ sessionId: 'b-3', waiting: 'permission', waitingSince: NOW + 1 }))
   await edit($, '/w/a/a.ts')
   await clock.advance(5000)
   const ui = await mountPane($)
-  for (const title of [/^Chờ bạn ─+ 1$/, /^Repo ─+$/, /^Hạn mức ─+$/]) {
+  for (const title of [/^Nên làm tiếp ─+ \S+$/, /^Cũng chờ bạn ─+ 1$/, /^Repo ─+$/, /^Hạn mức ─+$/]) {
     const line = (await ui.findAll({ type: 'Text', text: title }))[0]
     expect((line?.text ?? '').length).toBe(92)
   }
-  const order = (await ui.findAll({ type: 'Text', text: /^(Chờ bạn ─.*|Việc|Repo ─.*)$/ })).map(t => (t.text ?? '').split(' ─')[0])
-  expect(order).toEqual(['Chờ bạn', 'Việc', 'Repo'])
+  const order = (await ui.findAll({ type: 'Text', text: /^(Nên làm tiếp ─.*|Cũng chờ bạn ─.*|Việc|Repo ─.*)$/ })).map(t => (t.text ?? '').split(' ─')[0])
+  expect(order).toEqual(['Nên làm tiếp', 'Việc', 'Cũng chờ bạn', 'Repo'])
   await ui.unmount()
 })
 
 test('a part with nothing to show has no title, and the pane has no reply field', async ($, on) => {
   mock.clock(on, { now: NOW })
   const ui = await mountPane($)
-  expect(await ui.find({ type: 'Text', text: /Chờ bạn|Đang chạy|Đã xong|Repo|Hạn mức|─/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /Nên làm|hờ bạn|Đang chạy|Đã xong|Repo|Hạn mức|─/ })).toBeUndefined()
   expect((await ui.findAll({ type: 'Input' })).length).toBe(0)
   await ui.unmount()
 })
@@ -2635,10 +2639,10 @@ test('pressing a waiting session fills the tell command, and never over what the
   await clock.settle()
   const ui = await mountOverview($)
 
-  await ui.press({ key: 'tell-a-2' })
+  await ui.press({ key: 'next' })
   expect(box.text).toBe('/task-progress-tell "alpha" ')
   box.text = 'half a thought'
-  await ui.press({ key: 'tell-a-2' })
+  await ui.press({ key: 'next' })
   expect(box.text).toBe('half a thought')
   expect(toasts.length).toBe(1)
   await ui.unmount()

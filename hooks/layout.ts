@@ -38,11 +38,11 @@ const LIST_ROWS_KEPT = 6
 /** The same for the board and the opening screen, whose tasks take two rows each. */
 export const BOARD_ROWS_KEPT = 14
 
-/** The rows of each titled part, its title not counted; a part of 0 rows is not drawn. The first three stand above the tabs. */
+/** The rows of each titled part, its title not counted; a part of 0 rows is not drawn. The first three are the other sessions, one block under the list. */
 export type PartRows = { waiting: number; busy: number; finished: number; watches: number; repos: number; quota: number }
 export type RowShares = PartRows & { gap: number; tasks: number }
 
-/** The rows all parts take: each its title and rows, one blank row between two session groups, `gap` beneath them and above each other part. */
+/** The rows all parts take: each its title and rows, one blank row between two session groups, `gap` above them and above each other part. */
 function heightOf({ waiting, busy, finished, watches, repos, quota, gap }: PartRows & { gap: number }): number {
   const groups = [waiting, busy, finished].filter(rows => rows > 0)
   const below = [watches, repos, quota].filter(rows => rows > 0)

@@ -20,6 +20,7 @@ import { findRoot, logOnce, readLedger, readStatus, readUsage, resetWatchState }
 import { DEFAULT_ACCOUNTS, parseAccounts } from './accounts'
 import { autoProblem, configureAuto, detectWatches, noteForPrompt, pollWatches, resetAuto, whyAsk } from './auto'
 import type { Account } from './accounts'
+import { beginAway, configureAway, noteAnswer, noteWork, prepareReturn } from './away'
 import { renderBand } from './band'
 import { PANE, renderPane } from './pane'
 import { BOARD_MS, configureFlow, hasFlow, refreshBoard, titleForPrompt } from './flowstate'
@@ -369,6 +370,7 @@ async function setResume($: EngineInterface, change: (r: Resume) => Resume): Pro
 /** The card depends on the clock: redraw the band only when its visibility flips. */
 async function refreshBand($: EngineInterface): Promise<void> {
   try {
+    await prepareReturn($, resumeAfterMs)
     const isShown = cardLines(await read($, resumeAtom), await $.clock.now(), Number.MAX_SAFE_INTEGER, resumeAfterMs).length > 0
     if (isShown === isCardShown) return
     isCardShown = isShown
@@ -414,6 +416,7 @@ export const register: Register = (on, options) => {
   announced = NO_ANNOUNCED
   configureAuto(options)
   configureFlow(options)
+  configureAway(options)
   resetWatchState()
   resetSyncState()
   customSound = typeof options.soundFile === 'string' ? options.soundFile : ''
@@ -543,15 +546,23 @@ export const register: Register = (on, options) => {
     // a prompt of this mod is not what the user last asked for
     if (e.command === undefined && !(origin?.kind === 'plugin' && origin.name === $.plugin.name)) {
       await setResume($, r => ({ ...notAsking(r), lastPrompt: firstLine(e.text), reply: '', asks: false, lastTurnAt: 0 }))
+      await beginAway($)
     }
 
     return next(noted)
+  }).catch((_$, e, next) => next(e))
+
+  on('turn.start', async ($, e, next) => {
+    if (e.agentId === undefined) await noteWork($)
+
+    return next(e)
   }).catch((_$, e, next) => next(e))
 
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) {
       const now = await $.clock.now()
       await setResume($, r => ({ ...notAsking(r), reply: firstSentence(e.answer), asks: endsWithQuestion(e.answer), lastTurnAt: now }))
+      await noteAnswer($, e.answer, now)
     }
 
     return next(e)

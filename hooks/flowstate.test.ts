@@ -118,6 +118,33 @@ test('a press on a task opens it and a second press closes it', { options: OPTIO
   expect(await has(ui, /● Check/)).toBe(false)
 })
 
+test('the tabs keep their row whichever view is open and whoever waits', { options: OPTIONS }, async ($, on) => {
+  const { ui, press } = await begin($, on)
+  const above = async () => (await ui.findAll({ type: 'Text' })).findIndex(t => t.text === 'Luồng')
+  const first = await above()
+  await press('tab-flow')
+  expect(await above()).toBe(first)
+  await press('task-a')
+  expect(await above()).toBe(first)
+})
+
+test('the advice names the task that waits for the user, and a press opens it on the board', { options: OPTIONS }, async ($, on) => {
+  const { ui, press } = await begin($, on)
+  expect(await has(ui, /^Nên làm tiếp ─+ 1 ngày$/)).toBe(true)
+  await press('next')
+  expect(await has(ui, /● Check/)).toBe(true)
+  // a second press shows it again and does not fold it
+  await press('next')
+  expect(await has(ui, /● Check/)).toBe(true)
+})
+
+test('the board is the one part of the pane that scrolls', { options: OPTIONS }, async ($, on) => {
+  const { ui, press } = await begin($, on)
+  await press('tab-flow')
+  const scrollers = (await ui.findAll({ type: 'Box' })).filter(b => (b.props as { overflowY?: string }).overflowY === 'scroll')
+  expect(scrollers).toHaveLength(1)
+})
+
 test('the next step goes into the prompt box and is never sent; a draft of the user stays', { options: OPTIONS }, async ($, on) => {
   const { seen, press } = await begin($, on)
   await press('tab-flow')

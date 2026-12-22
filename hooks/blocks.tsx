@@ -3,6 +3,7 @@ import type { EngineInterface } from 'claude-code'
 import type { Level, Repo, SessionRow } from '../types'
 import { LEVEL_GAP, levelLabels } from './autonomy'
 import type { FlowAct, FlowLine } from './flow'
+import type { NextTarget } from './next'
 import { repoLine, repoName } from './repos'
 import type { SessionLine } from './sessiongroups'
 import { COLORS, ruleBetween } from './style'
@@ -84,6 +85,25 @@ export function flowRows(ui: Ui, lines: readonly FlowLine[], onTask: (key: strin
       </Button>
     )
   })
+}
+
+/** The advice at the top with the blank row under it; what it names is a button. */
+export function nextRows(ui: Ui, lines: ReadonlyArray<{ cells: readonly Segment[]; target?: NextTarget }>, onPress: (target: NextTarget) => unknown) {
+  const { Box, Button } = ui
+
+  return (
+    <Box flexDirection="column" marginBottom={1} flexShrink={0}>
+      {lines.map(({ cells, target }) =>
+        target === undefined ? (
+          segmentLine(ui, cells)
+        ) : (
+          <Button key="next" plain label={cells[0]?.text ?? ''} onPress={() => onPress(target)}>
+            {segmentLine(ui, cells)}
+          </Button>
+        ),
+      )}
+    </Box>
+  )
 }
 
 /** A titled part of the pane: its title with a rule to the edge (or to `right`), and its rows. */

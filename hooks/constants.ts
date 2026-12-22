@@ -53,6 +53,6 @@ export const PROGRESS_TOOL_SPEC = {
 
 /** How often the band checks whether this session's resume card should appear (it depends on the clock alone). */
 export const BAND_TICK_MS = 30_000
-export const DEFAULT_RESUME_MINUTES = 5
+export const DEFAULT_RESUME_MINUTES = 10
 export const MIN_RESUME_MINUTES = 1
 export const MAX_RESUME_MINUTES = 120

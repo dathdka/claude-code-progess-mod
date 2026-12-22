@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, RenderSurface } from 'claude-code'
 
-import type { Board, Found, Repo } from '../types'
+import type { Board, FlowTask, Found, Repo } from '../types'
 import type { Account } from './accounts'
 import { nextOpen, parseBoard, taskName } from './flow'
 import type { FlowAct } from './flow'
@@ -15,6 +15,8 @@ export const BOARD_MS = 120_000
 /** One read of every source at most; the last board shows meanwhile. */
 const BOARD_TIMEOUT_MS = 180_000
 const MARK_TIMEOUT_MS = 10_000
+/** Before each scroll to the rows a press opened: the second is for a terminal that was slow to draw them. */
+const REVEAL_WAITS_MS: readonly number[] = [100, 200]
 const NO_BOARD: Board = { at: 0, problem: '', tasks: [], todo: 0, done: 0, newsSince: '', news: [] }
 /** Kept with the transcript: a resumed session knows which name was the mod's and which is the user's. */
 const GIVEN_NAME = { plugin: 'task-progress', key: 'givenName' } as const
@@ -79,11 +81,31 @@ export async function keepThreads($: EngineInterface, found: readonly Found[]): 
   }
 }
 
-/** A press on a task opens it on the board; on the open one it closes it. */
-export async function pressTask($: EngineInterface, key: string, isOnBoard: boolean): Promise<void> {
+/** Scrolls no more than shows the whole open task: its last row, then its first, which wins when both do not fit. */
+async function revealTask($: EngineInterface, site: string, task: FlowTask): Promise<void> {
+  const last = { key: `${task.group === 'done' ? 'undo' : 'done'}-${task.key}` }
+  try {
+    // the rows just opened have their place once they are drawn, a moment after the write; a scroll before that moves nothing and does not say so
+    for (const waitMs of REVEAL_WAITS_MS) {
+      await $.clock.sleep(waitMs)
+      await $.ui.scroll({ in: site, to: last })
+      await $.ui.scroll({ in: site, to: { key: `task-${task.key}` } })
+    }
+  } catch (error) {
+    // an older Claude Code scrolls no part of a pane: the task is open either way
+    await logOnce($, 'could not scroll to the task', error)
+  }
+}
+
+/** A press on a task opens it where it stands on the board of the pane `site`; on the open one it closes it. */
+export async function pressTask($: EngineInterface, key: string, isOnBoard: boolean, site: string): Promise<void> {
   const board = await read($, boardAtom)
-  await update($, openTask, open => (isOnBoard ? nextOpen(board, open, key) : key))
+  const open = isOnBoard ? nextOpen(board, await read($, openTask), key) : key
+  await update($, openTask, () => open)
   if (!isOnBoard) await showView($, 'flow')
+  const task = board?.tasks.find(t => t.key === open)
+  // not awaited: it waits for the redraw, and tells its own errors
+  if (task !== undefined) void revealTask($, site, task)
 }
 
 /** A button of the open task. Nothing here sends a prompt or changes a request: the next step waits in the prompt box for the user. */

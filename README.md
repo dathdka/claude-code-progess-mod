@@ -7,12 +7,12 @@ Claude Code mod: a pane that tracks the session's todo/task list with a progress
 - Claude's `TodoWrite` and `TaskCreate`/`TaskUpdate`/`TaskList` calls are picked up automatically.
 - The mod also registers its own tool, `mcp__task-progress__progress`, so the pane works in sessions without those tools. The model sends the full list `{ tasks: [{ subject, status, parent? }] }` at the start of multi-step work and again when a step starts or finishes.
 
-## The pane (v0.19.0)
+## The pane (v0.20.0)
 
 From top to bottom:
 
 - **Scene:** runs to the pane's edges; see below.
-- **Other sessions**, grouped: `Chờ bạn`, `Đang chạy`, `Đã xong`, each with its count.
+- **`Nên làm tiếp`:** the one thing worth doing now, and why; see below.
 - **Tabs and progress:** the tabs `Việc   Plan`, at the right `4 / 8, còn khoảng 12m, 2 agent` (tasks done, an estimate of the time left, subagents seen in the last 15 seconds), and a thin bar under them. A tab shows only when its view has something.
 - **Tasks:** every task in its own order, one row each: `✓` done, `●` running, `○` left to do. A list longer than its rows scrolls to the running task and counts the rest (`↑ 3 mục`, `↓ 5 mục`). Tasks that name the same `parent` stand under it with a count (since v0.17.0), and a parent whose tasks are all done folds to its own row; the model is told to give parents to a list of more than 6 tasks or of several parts:
 
@@ -24,6 +24,7 @@ From top to bottom:
     ○ README
   ```
 
+- **Other sessions**, grouped under the list: `Chờ bạn`, `Đang chạy`, `Đã xong`, each with its count.
 - **`Luồng`:** a tab with every task of every session, with a board script set; see below.
 - **`Đang theo dõi`** (what other people have to change), **`Repo`** and **`Hạn mức`** (context and quota).
 - **`Tự động`:** the automation level, always shown; see below.
@@ -31,6 +32,8 @@ From top to bottom:
 Each part has a title and a rule; one with nothing to show is not drawn.
 
 One colour, the lamp yellow of the painting's windows, marks progress, the running task, the open tab and a session that waits for you. Red marks warnings only.
+
+The tabs keep their row whichever view is open and whatever the other sessions do.
 
 A short pane closes blank rows first, then drops the finished sessions, the quota (its bars first, the own figures last), the repositories, the watches, the busy sessions, and the ones that wait for you last. The task list keeps up to six rows until all of those are gone, the board and the opening screen up to 14.
 
@@ -55,9 +58,37 @@ The model has to call `progress` itself, so the mod nudges it four ways:
 
 The updates themselves leave no row in the transcript (since v0.17.0), as the pane shows the list; a failed one is still drawn, and ctrl+o shows them all.
 
+## What to do next (v0.20.0)
+
+With other sessions open or a task board set, three rows above the tabs name one thing to do, for how long it has waited, and why. The first of these that there is:
+
+1. A session stopped at a permission dialog.
+2. The session that has waited longest for your answer, up to a day.
+3. A task whose turn is yours on the board: a stuck one first, then the oldest.
+4. A session left waiting for over a day.
+5. A task stuck with somebody else, as a reminder to ask.
+
+A press on it puts the message command for that session in the prompt box, or opens the task on the board; nothing is sent. A permission dialog can only be answered in its own session, and a message from here never counts as your approval. The session named there is not listed again under `Cũng chờ bạn`. With nothing to do the rows stay and say so, so what is under them does not move. They are left out when fewer than 4 rows would remain for the list.
+
+## Return card (v0.20.0)
+
+A session idle for `resumeAfterMinutes` (default 10, 1-120) shows a card over its list in the tab `Việc`, until your next prompt:
+
+```
+Khi bạn quay lại ─────────────────────────────── 42m
+Đã làm    Fixed the search and its tests
+Thay đổi  3 việc xong (7 / 8), 5 file chưa commit
+Cần bạn   Approve the push
+```
+
+- **`Đã làm`, `Cần bạn`:** one Haiku call per idle spell sums up Claude's answers since your prompt. It counts toward your usage. An answer of up to 240 characters needs no call. Without the call (option `isReturnSummaryOn` off, or no reply) the card shows the first sentence of the last answer and the `next` step.
+- **`Thay đổi`:** counted by the mod: tasks finished since your prompt, files not committed and commits not pushed in the repositories edited since.
+
+While the pane does not show the card, the one above the prompt stands in; see the band.
+
 ## Other sessions
 
-Every session with the mod publishes its progress to `~/.claude/task-progress/<sessionId>.json` (or under `$CLAUDE_CONFIG_DIR`), and each pane reads Claude Code's own session list plus those files every 3 seconds. Above the tabs it shows the other sessions in three groups:
+Every session with the mod publishes its progress to `~/.claude/task-progress/<sessionId>.json` (or under `$CLAUDE_CONFIG_DIR`), and each pane reads Claude Code's own session list plus those files every 3 seconds. Under the list it shows the other sessions in three groups:
 
 ```
 Chờ bạn ──────────────────────────────────────────── 2
@@ -120,7 +151,7 @@ A watch stops after 8 hours or 5 failures in a row; the pane then shows why. Wat
 
 ## Task board (v0.19.0)
 
-With `flowCommand` set, the pane has a tab `Luồng`: one row per task over all sessions and repositories, under whose turn it is (`Cần bạn`, `Chờ người khác`, `Đang làm`). Tasks whose code has landed fold into one row, `Đã vào master`, that a press unfolds. Each row has five dashes, one per step from work to production, with the current one lit. Empty by default, and then the pane has no such tab.
+With `flowCommand` set, the pane has a tab `Luồng`: one row per task over all sessions and repositories, under whose turn it is (`Cần bạn`, `Chờ người khác`, `Đang làm`). Tasks whose code has landed fold into one row, `Đã vào master`, that a press unfolds. Each row has five dashes, one per step from work to production, with the current one lit. Empty by default, and then the pane has no such tab. The board scrolls with the wheel, and a task opens where it stands.
 
 - **A press on a task** opens its steps, what looks off, and three buttons. `Điền bước kế` puts the next step in the prompt box and never sends it; a draft of yours stays. `Copy link MR` copies the request links. `Đã xong` marks the task done in the script's own state; `Hoàn tác` takes it back.
 - **Opening screen:** a session without tasks shows `Tin mới` (what changed since the last working day) and `Đang kẹt` (tasks that do not move) in the tab `Việc`. They give way to the session's first task.
@@ -152,7 +183,7 @@ It prints one JSON object. Times are epoch milliseconds, `step` is 1 to 5 (0 whe
 ## Band above the prompt (v0.12.0)
 
 - `◆ chờ bạn: B·name (quyền, 3m) · …` — other sessions, of every account in `accounts`, waiting for you: `quyền` = a permission dialog, `trả lời` = idle with a question, a next step or work left. Longest wait first; what does not fit becomes `+N`.
-- After `resumeAfterMinutes` idle (default 5, 1-120) the band shows what you last asked, the first sentence of Claude's answer and the `next` step Claude gave the progress tool. It hides on your next prompt. Below 60 columns only the first line shows.
+- After `resumeAfterMinutes` idle (default 10, 1-120), while the pane does not show its return card, the band shows what you last asked, the first sentence of Claude's answer and the `next` step Claude gave the progress tool. It hides on your next prompt. Below 60 columns only the first line shows.
 - `accounts` (default `~/.claude=A,~/.claude-b=B`): which Claude config directories to read. The session's own directory is always read; each session still writes only into its own.
 
 ## Repositories and quota

@@ -96,13 +96,14 @@ export function parseBoard(stdout: string): Board | undefined {
 }
 
 /** Minutes, then whole hours, then whole days. */
-function ageText(ms: number): string {
+export function ageText(ms: number): string {
   if (ms < HOUR_MS) return formatDuration(ms)
 
   return ms < DAY_MS ? `${Math.floor(ms / HOUR_MS)} giờ` : `${Math.floor(ms / DAY_MS)} ngày`
 }
 
-const BLANK: FlowLine = { cells: [{ text: '', tone: 'dim' }] }
+/** A space, as a row of empty text takes no height. */
+const BLANK: FlowLine = { cells: [{ text: ' ', tone: 'dim' }] }
 const plainLine = (text: string, tone: Tone, width: number): FlowLine => ({ cells: [{ text: truncate(text, width), tone }] })
 
 function heading(title: string, right: string, isLit: boolean, width: number): FlowLine {
@@ -160,58 +161,28 @@ function taskLines(task: FlowTask, isOpen: boolean, now: number, width: number):
 }
 
 /** The tasks whose code has landed: one row to press, and one per task under it once it is unfolded. */
-function landedLines(tasks: readonly FlowTask[], title: string, openKey: string, now: number, width: number): { lines: FlowLine[]; focus: FlowLine | undefined } {
+function landedLines(tasks: readonly FlowTask[], title: string, openKey: string, now: number, width: number): FlowLine[] {
   const isUnfolded = openKey === LANDED || tasks.some(t => t.key === openKey)
   const top: FlowLine = { ...heading(title, `${tasks.length} ${isUnfolded ? '▾' : '▸'}`, false, width), press: LANDED }
-  if (!isUnfolded) return { lines: [top], focus: undefined }
-  const blocks = tasks.map(t => ({ key: t.key, lines: t.key === openKey ? taskLines(t, true, now, width) : [headLine(t, now, width)] }))
 
-  return { lines: [top, ...blocks.flatMap(b => b.lines)], focus: blocks.find(b => b.key === openKey)?.lines[0] ?? top }
-}
-
-/** The rows that fit: without the blank ones when all do not fit, then a window from `focus` on that says where more is out of view. */
-function fit(lines: readonly FlowLine[], focus: FlowLine | undefined, rows: number): FlowLine[] {
-  if (lines.length <= rows) return [...lines]
-  const tight = lines.filter(l => l !== BLANK)
-  if (tight.length <= rows) return tight
-  const hidden = (arrow: string): FlowLine => ({ cells: [{ text: `${INDENT}${arrow} còn nữa`, tone: 'dim' }] })
-  if (rows < 3) return tight.slice(0, Math.max(0, rows))
-  const at = focus === undefined ? 0 : Math.max(0, tight.indexOf(focus))
-  if (at < rows - 1 && focus === undefined) return [...tight.slice(0, rows - 1), hidden('↓')]
-  const start = Math.min(at, tight.length - rows + 1)
-  // one row above the window costs the row that would count it
-  if (start <= 1) return [...tight.slice(0, rows - 1), hidden('↓')]
-  if (start + rows - 1 >= tight.length) return [hidden('↑'), ...tight.slice(start)]
-
-  return [hidden('↑'), ...tight.slice(start, start + rows - 2), hidden('↓')]
+  return isUnfolded ? [top, ...tasks.flatMap(t => (t.key === openKey ? taskLines(t, true, now, width) : [headLine(t, now, width)]))] : [top]
 }
 
 /** The board: the tasks under whose turn it is, the one pressed with all its steps, and the counts of those not shown. */
-export function flowLines(board: Board | null, openKey: string, now: number, width: number, rows: number): FlowLine[] {
-  if (board === null || board.at === 0) return [plainLine(board?.problem || 'Đang đọc branch và MR…', 'dim', width)].slice(0, rows)
-  let focus: FlowLine | undefined
+export function flowLines(board: Board | null, openKey: string, now: number, width: number): FlowLine[] {
+  if (board === null || board.at === 0) return [plainLine(board?.problem || 'Đang đọc branch và MR…', 'dim', width)]
   const groups = GROUPS.flatMap(({ id, title }) => {
     const members = board.tasks.filter(t => t.group === id)
     if (members.length === 0) return []
-    if (id === 'landed') {
-      const landed = landedLines(members, title, openKey, now, width)
-      focus = landed.focus ?? focus
-
-      return [...landed.lines, BLANK]
-    }
-    const blocks = members.flatMap(t => {
-      const lines = taskLines(t, t.key === openKey, now, width)
-      if (t.key === openKey) focus = lines[0]
-
-      return [...lines, BLANK]
-    })
+    if (id === 'landed') return [...landedLines(members, title, openKey, now, width), BLANK]
+    const blocks = members.flatMap(t => [...taskLines(t, t.key === openKey, now, width), BLANK])
 
     return [heading(title, String(members.length), id === 'you', width), ...blocks]
   })
   const tail = spread({ text: board.todo > 0 ? `Chưa bắt đầu ${board.todo}` : '', tone: 'dim' }, { text: board.done > 0 ? `Xong 14 ngày qua ${board.done}` : '', tone: 'dim' }, width)
   const counts: FlowLine[] = board.todo + board.done > 0 ? [{ cells: tail }] : []
 
-  return fit([...(groups.length === 0 ? [plainLine('Không có việc nào đang mở.', 'text', width), BLANK] : groups), ...counts], focus, rows)
+  return [...(groups.length === 0 ? [plainLine('Không có việc nào đang mở.', 'text', width), BLANK] : groups), ...counts]
 }
 
 /** What is open after a press on `pressed` while `open` is: the same one closes, a landed task back to its unfolded group, whose row folds it. */
@@ -233,18 +204,15 @@ export function flowNote(board: Board | null, now: number): { text: string; isWa
 }
 
 /** What a session without tasks opens with: what changed since the last working day, and what does not move. Empty without either. */
-export function openingLines(board: Board | null, now: number, width: number, rows: number): FlowLine[] {
+export function openingLines(board: Board | null, now: number, width: number): FlowLine[] {
   if (board === null) return []
   const stuck = board.tasks.filter(t => t.isStuck)
   const news = board.news.flatMap((n): FlowLine[] => [{ cells: spread({ text: n.title, tone: 'text' }, { text: n.when, tone: 'dim' }, width) }, plainLine(`${INDENT}${n.text}`, 'muted', width)])
   const held = stuck.flatMap((t): FlowLine[] => [headLine({ ...t, group: 'work' }, now, width), { ...plainLine(`${INDENT}${t.status}`, 'muted', width), press: t.key }])
   const newsPart = news.length === 0 ? [] : [heading('Tin mới', String(board.news.length), true, width), ...news]
   const heldPart = held.length === 0 ? [] : [heading('Đang kẹt', String(stuck.length), false, width), ...held]
-  const gap = newsPart.length > 0 && heldPart.length > 0 ? [BLANK] : []
-  // what is stuck keeps up to half of a short pane, so a day with much news does not push it out of view
-  const heldRows = Math.min(heldPart.length, Math.max(Math.floor(rows / 2), rows - newsPart.length - gap.length))
 
-  return [...fit(newsPart, undefined, rows - heldRows - gap.length), ...gap, ...fit(heldPart, undefined, heldRows)].slice(0, rows)
+  return [...newsPart, ...(newsPart.length > 0 && heldPart.length > 0 ? [BLANK] : []), ...heldPart]
 }
 
 /**

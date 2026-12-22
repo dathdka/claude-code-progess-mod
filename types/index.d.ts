@@ -65,6 +65,12 @@ export type PlanView = { view: 'todo' | 'flow' | 'plan'; focus: number | null; p
 /** What this session publishes so another tab (or this one, after a while) can resume it: `asks` = the last answer ends with a question; `askingTool` = the tool whose permission dialog is open. */
 export type Resume = { lastPrompt: string; reply: string; next: string; asks: boolean; isAsking: boolean; askingTool: string; askingSince: number; lastTurnAt: number }
 
+/**
+ * What happened since the user's last prompt, for the card they find when they come back: when they wrote and which tasks were
+ * done then, when the last turn ended (0 while one runs), its answers, and once the session was idle long enough the two facts told.
+ */
+export type Away = { promptAt: number; doneBefore: string[]; turnAt: number; answer: string; isReady: boolean; did: string; need: string }
+
 /** How far the session goes on its own: asks before each step, pushes feature branches, or also opens merge requests. */
 export type Level = 'ask' | 'push' | 'mr'
 /**
@@ -90,6 +96,6 @@ export type Board = { at: number; problem: string; tasks: FlowTask[]; todo: numb
 
 declare module 'claude-code' {
   interface PluginState {
-    'task-progress': { todos: Item[]; tasks: Item[]; startedAt: number; finishedAt: number; idleCalls: number; sessions: SessionRow[]; gauges: GaugeState | null; quotas: AccountQuota[]; activity: Activity; repos: Repo[]; plan: PlanState | null; planView: PlanView; resume: Resume; autonomy: Autonomy; wasRaised: boolean; watches: Watch[]; board: Board | null; openTask: string; givenName: string }
+    'task-progress': { todos: Item[]; tasks: Item[]; startedAt: number; finishedAt: number; idleCalls: number; sessions: SessionRow[]; gauges: GaugeState | null; quotas: AccountQuota[]; activity: Activity; repos: Repo[]; plan: PlanState | null; planView: PlanView; resume: Resume; autonomy: Autonomy; wasRaised: boolean; watches: Watch[]; board: Board | null; openTask: string; givenName: string; away: Away }
   }
 }
