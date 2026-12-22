@@ -1,6 +1,6 @@
 {
   "name": "task-progress",
-  "version": "0.18.0",
+  "version": "0.19.0",
   "description": "Pane tracking the session's todo/task list with a progress bar and a citadel scene whose windows light as tasks finish",
   "types": "./types/index.d.ts",
   "userConfig": {
@@ -80,6 +80,12 @@
       "type": "string",
       "title": "Watcher script",
       "description": "Path of an executable that finds what a command opened (--detect) and looks at it (--once). See the README. Empty: nothing is watched.",
+      "default": ""
+    },
+    "flowCommand": {
+      "type": "string",
+      "title": "Board script",
+      "description": "Path of an executable that prints the board of your tasks as JSON. See the README. Empty: no 'Luồng' tab, no opening screen, no session names from tasks.",
       "default": ""
     }
   }

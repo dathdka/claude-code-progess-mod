@@ -110,19 +110,19 @@ export async function readQuotas($: EngineInterface, accounts: readonly Account[
 }
 
 /** This session's own name and account label, from Claude Code's registry; empty when it cannot be read. */
-export async function readOwnEntry($: EngineInterface, accounts: readonly Account[]): Promise<{ name: string; account: string }> {
+export async function readOwnEntry($: EngineInterface, accounts: readonly Account[]): Promise<{ name: string; isUserNamed: boolean; account: string }> {
   try {
     const root = await configDir($)
     const id = await $.session.id()
     for (const file of await listJson($, `${root}/${SESSIONS_DIR}`)) {
       const entry = parseRegistry((await readText($, `${root}/${SESSIONS_DIR}/${file.name}`)) ?? '')
-      if (entry?.sessionId === id) return { name: entry.name, account: labelOf(accounts, root) }
+      if (entry?.sessionId === id) return { name: entry.name, isUserNamed: entry.isUserNamed, account: labelOf(accounts, root) }
     }
   } catch (error) {
     await logOnce($, 'could not read the own session name', error)
   }
 
-  return { name: '', account: '' }
+  return { name: '', isUserNamed: false, account: '' }
 }
 
 /** Removes a record, the own one when the session ends. The file API cannot delete, so `rm -f` does. */

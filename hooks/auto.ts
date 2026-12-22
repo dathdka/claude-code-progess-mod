@@ -5,6 +5,7 @@ import type { Autonomy, Level, Watch } from '../types'
 import { NO_AUTONOMY, isRaise, levelNote, raisePrompt, withLevel, withOrigin } from './autonomy'
 import { addWatches, afterPoll, matchesWatch, parseDetected, startedNote, wakeText } from './follow'
 import type { WatchEvent } from './follow'
+import { keepThreads } from './flowstate'
 import { gateReason, readGateRules } from './gate'
 import type { GateRules } from './gate'
 import { logOnce } from './watch'
@@ -95,6 +96,8 @@ export async function detectWatches($: EngineInterface, input: unknown, result: 
     if (found.length === 0) return undefined
     const now = await $.clock.now()
     await update($, watches, list => addWatches(list, found, now))
+    // not awaited: the tool's result must not wait for the board
+    void keepThreads($, found)
 
     return startedNote(found)
   } catch (error) {

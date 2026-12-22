@@ -49,6 +49,7 @@ test('parseRegistry reads a session file and fills what is missing', () => {
     pid: 42,
     sessionId: 'abc',
     name: 'Sync giá AI',
+    isUserNamed: false,
     kind: 'interactive',
     status: 'idle',
     statusUpdatedAt: 7000,
@@ -59,6 +60,7 @@ test('parseRegistry reads a session file and fills what is missing', () => {
     sessionId: 'abc',
     pid: 42,
     name: 'Sync giá AI',
+    isUserNamed: false,
     kind: 'interactive',
     status: 'idle',
     statusSince: 7000,
@@ -68,6 +70,7 @@ test('parseRegistry reads a session file and fills what is missing', () => {
     sessionId: 'z',
     pid: 1,
     name: '',
+    isUserNamed: false,
     kind: '',
     status: '',
     statusSince: 0,
@@ -129,4 +132,9 @@ test('the tool of a permission ask is read back, and only with the ask', () => {
   expect(parse({ waiting: 'permission', waitingSince: 7, waitingTool: 'Ba\nsh' })?.waitingTool).toBe('Ba sh')
   expect(parse({ waiting: 'permission', waitingSince: 7, waitingTool: 5 })?.waitingTool).toBeUndefined()
   expect(parse({ waitingTool: 'Bash' })?.waitingTool).toBeUndefined()
+})
+
+test('parseRegistry tells a name the user gave from one Claude Code made up', () => {
+  const entry = (nameSource: string) => parseRegistry(JSON.stringify({ pid: 1, sessionId: 'z', name: 'a', nameSource }))
+  expect([entry('user')?.isUserNamed, entry('auto')?.isUserNamed]).toEqual([true, false])
 })

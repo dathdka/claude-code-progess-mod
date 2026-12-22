@@ -1,16 +1,19 @@
 import { atom, read } from 'claude-code'
 import type { EngineInterface, RenderInput } from 'claude-code'
 
-import type { AccountQuota, Activity, Autonomy, GaugeState, Item, Plan, PlanView, Repo, SessionRow, Watch } from '../types'
+import type { AccountQuota, Activity, Autonomy, Board, GaugeState, Item, Plan, PlanView, Repo, SessionRow, Watch } from '../types'
 import { EMPTY_ACTIVITY, agentsText } from './activity'
 import { setLevel } from './auto'
 import { LEVELS, NO_AUTONOMY } from './autonomy'
-import { levelRow, listLines, repoLines, section, segmentLines, sessionLines } from './blocks'
+import { flowRows, levelRow, listLines, repoLines, section, segmentLines, sessionLines } from './blocks'
 import { DEFAULT_COLUMNS, SIDE_PADDING, STALE_CALLS } from './constants'
+import { flowLines, flowNote, openingLines } from './flow'
+import type { FlowLine } from './flow'
+import { hasFlow, pressAct, pressTask } from './flowstate'
 import { watchRows } from './follow'
 import { quotaRows } from './gauges'
 import { summarize } from './helpers'
-import { CHROME_ROWS, DEFAULT_BODY_ROWS, MAX_SCENE_COLUMNS, litWindows, shareRows } from './layout'
+import { BOARD_ROWS_KEPT, CHROME_ROWS, DEFAULT_BODY_ROWS, MAX_SCENE_COLUMNS, litWindows, shareRows } from './layout'
 import type { RowShares } from './layout'
 import { currentPhase, mergePlans, phaseDoneCount } from './plan'
 import { appliedPlans, openPhase, showView } from './planstate'
@@ -39,32 +42,57 @@ const tasks = atom({ plugin: 'task-progress', key: 'tasks' } as const, [] as Ite
 const todos = atom({ plugin: 'task-progress', key: 'todos' } as const, [] as Item[])
 const autonomy = atom({ plugin: 'task-progress', key: 'autonomy' } as const, NO_AUTONOMY as Autonomy)
 const watches = atom({ plugin: 'task-progress', key: 'watches' } as const, [] as Watch[])
+const boardAtom = atom({ plugin: 'task-progress', key: 'board' } as const, null as Board | null)
+const openTask = atom({ plugin: 'task-progress', key: 'openTask' } as const, '')
 const viewAtom = atom({ plugin: 'task-progress', key: 'planView' } as const, { view: 'todo', focus: null, pressedAt: 0 } as PlanView)
 
 export const PANE = 'task-progress'
 /** Cells between two tabs. */
 const TAB_GAP = 3
-const TAB_LABELS: Readonly<Record<PlanView['view'], string>> = { todo: 'Việc', plan: 'Plan' }
+const TAB_LABELS: Readonly<Record<PlanView['view'], string>> = { todo: 'Việc', flow: 'Luồng', plan: 'Plan' }
 const NO_TASKS: readonly PaneLine[] = [
   { text: 'Chưa có việc nào.', tone: 'text', isBold: false },
   { text: 'Claude lập kế hoạch thì việc hiện ở đây.', tone: 'dim', isBold: false },
 ]
 
 type Ui = ReturnType<EngineInterface['ui']['resolve']>
-/** One view's content: the header's count and note, and its list for a number of rows. */
-type View = { id: PlanView['view']; done: number; total: number; note: string; isWarning: boolean; draw: (rows: number) => PaneLine[] }
+/** One view's content: the header's count and note, and its rows for a number of them: plain lines, or the board's with tasks and buttons to press. */
+type View = { id: PlanView['view']; done: number; total: number; note: string; isWarning: boolean } & ({ kind: 'list'; draw: (rows: number) => PaneLine[] } | { kind: 'flow'; draw: (rows: number) => FlowLine[] })
+
+/** What a session shows before its first task: the news and the stuck tasks, or a line that says what will stand here. */
+function emptyView(board: Board | null, now: number, width: number): View {
+  const view = { id: 'todo' as const, done: 0, total: 0, isWarning: false }
+  if (openingLines(board, now, width, 1).length > 0) return { ...view, note: board?.newsSince ?? '', kind: 'flow', draw: rows => openingLines(board, now, width, rows) }
+
+  return { ...view, note: '', kind: 'list', draw: rows => NO_TASKS.slice(0, rows).map(l => ({ ...l, text: truncate(l.text, width) })) }
+}
 
 /** The task list's view; the note is the estimate and the subagents at work, or a warning when the list looks forgotten. */
 async function taskView($: EngineInterface, items: readonly Item[], now: number, width: number): Promise<View> {
   const { done, total } = summarize([...items])
+  const agents = agentsText(await read($, activity), now)
+  if (total === 0) {
+    const empty = emptyView(hasFlow() ? await read($, boardAtom) : null, now, width)
+
+    return agents === '' ? empty : { ...empty, note: agents }
+  }
   const started = await read($, startedAt)
   const finished = await read($, finishedAt)
   const idle = await read($, idleCalls)
   const isWarning = idle >= STALE_CALLS && items.some(i => i.status === 'in_progress')
   const timing = timingText(started === 0 ? 0 : (finished || now) - started, done, total, finished !== 0)
-  const note = isWarning ? `${idle} lệnh chưa cập nhật` : [timing, agentsText(await read($, activity), now)].filter(t => t !== '').join(', ')
+  const note = isWarning ? `${idle} lệnh chưa cập nhật` : [timing, agents].filter(t => t !== '').join(', ')
 
-  return { id: 'todo', done, total, note, isWarning, draw: rows => (total === 0 ? NO_TASKS.slice(0, rows).map(l => ({ ...l, text: truncate(l.text, width) })) : taskListLines(items, rows, width)) }
+  return { id: 'todo', done, total, note, isWarning, kind: 'list', draw: rows => taskListLines(items, rows, width) }
+}
+
+/** The board of every session's tasks. */
+async function flowView($: EngineInterface, now: number, width: number): Promise<View> {
+  const board = await read($, boardAtom)
+  const open = await read($, openTask)
+  const { text, isWarning } = flowNote(board, now)
+
+  return { id: 'flow', done: 0, total: 0, note: text, isWarning, kind: 'flow', draw: rows => flowLines(board, open, now, width, rows) }
 }
 
 function planView(plan: Plan, view: PlanView, now: number, width: number): View {
@@ -77,6 +105,7 @@ function planView(plan: Plan, view: PlanView, now: number, width: number): View 
     total: plan.phases.reduce((sum, p) => sum + p.tasks.length, 0),
     note: plan.title,
     isWarning: false,
+    kind: 'list',
     draw: rows => planLines(plan, focus, current, rows, width),
   }
 }
@@ -84,7 +113,9 @@ function planView(plan: Plan, view: PlanView, now: number, width: number): View 
 /** The views there are, the task list always first. */
 async function viewsOf($: EngineInterface, items: readonly Item[], now: number, width: number): Promise<View[]> {
   const plan = mergePlans(await appliedPlans($))
-  return [await taskView($, items, now, width), ...(plan === null ? [] : [planView(plan, await read($, viewAtom), now, width)])]
+  const flow = hasFlow() ? [await flowView($, now, width)] : []
+
+  return [await taskView($, items, now, width), ...flow, ...(plan === null ? [] : [planView(plan, await read($, viewAtom), now, width)])]
 }
 
 /** The open view's count and note, in at most `width` cells; the note is cut, never the count. */
@@ -180,7 +211,9 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
   const { done, total } = summarize(items)
   const scene = await drawScene($, e, available, bodyRows, litWindows(done, total, WINDOWS.length))
   const parts = await partsOf($, ui, now, inner)
-  const share = shareRows(bodyRows - scene.rows - CHROME_ROWS, { ...parts.wanted, tasks: open.draw(Number.MAX_SAFE_INTEGER).length })
+  // the board has every session's task on it: beside it only those that wait for the user stay
+  const wanted = open.id === 'flow' ? { ...parts.wanted, busy: 0, finished: 0 } : parts.wanted
+  const share = shareRows(bodyRows - scene.rows - CHROME_ROWS, { ...wanted, tasks: open.draw(Number.MAX_SAFE_INTEGER).length }, open.kind === 'flow' ? BOARD_ROWS_KEPT : undefined)
   const { filled, rest } = barParts(open.total === 0 ? 0 : (open.done / open.total) * 100, inner)
 
   return (
@@ -194,7 +227,9 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
           <Text color={COLORS.track}>{rest}</Text>
         </Text>
         <Box flexDirection="column" flexGrow={1} marginTop={1}>
-          {listLines(ui, open.draw(share.tasks), index => openPhase($, index))}
+          {open.kind === 'list'
+            ? listLines(ui, open.draw(share.tasks), index => openPhase($, index))
+            : flowRows(ui, open.draw(share.tasks), key => pressTask($, key, open.id === 'flow'), (act, key) => pressAct($, act, key, e.surface))}
         </Box>
         {section(ui, { title: 'Đang theo dõi', right: '', rightTone: 'muted', lines: listLines(ui, parts.watched.slice(0, share.watches)) }, share.gap, inner)}
         {section(ui, { title: 'Repo', right: '', rightTone: 'muted', lines: parts.repoRows.slice(0, share.repos) }, share.gap, inner)}

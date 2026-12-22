@@ -22,6 +22,7 @@ import { autoProblem, configureAuto, detectWatches, noteForPrompt, pollWatches, 
 import type { Account } from './accounts'
 import { renderBand } from './band'
 import { PANE, renderPane } from './pane'
+import { BOARD_MS, configureFlow, hasFlow, refreshBoard, titleForPrompt } from './flowstate'
 import { FOLLOW_MS } from './follow'
 import { cardLines, endsWithQuestion, firstLine, firstSentence } from './resume'
 import { EMPTY_RESUME, progressRecord } from './share'
@@ -412,6 +413,7 @@ export const register: Register = (on, options) => {
   isPlanDirty = false
   announced = NO_ANNOUNCED
   configureAuto(options)
+  configureFlow(options)
   resetWatchState()
   resetSyncState()
   customSound = typeof options.soundFile === 'string' ? options.soundFile : ''
@@ -441,6 +443,13 @@ export const register: Register = (on, options) => {
     if (autoProblem() !== '') await logOnce($, 'automation options', new Error(autoProblem()))
     await refreshSessions($)
     await refreshGauges($)
+    if (hasFlow()) {
+      // not awaited: a read of every source takes many seconds
+      void refreshBoard($)
+      $.clock.every(BOARD_MS, () => {
+        void refreshBoard($)
+      })
+    }
     $.clock.every(FOLLOW_MS, () => {
       void pollWatches($)
     })
@@ -571,6 +580,14 @@ export const register: Register = (on, options) => {
     }
 
     return next(e)
+  }).catch((_$, e, next) => next(e))
+
+  // The session takes the name of the task whose branch it edits: Claude Code reads a title from this hook alone, one prompt after the edit.
+  on('classic.UserPromptSubmit', async ($, e, next) => {
+    const said = await next(e)
+    const sessionTitle = said?.sessionTitle === undefined ? await titleForPrompt($, accounts) : undefined
+
+    return sessionTitle === undefined ? said : { ...said, sessionTitle }
   }).catch((_$, e, next) => next(e))
 
   on('classic.PermissionRequest', async ($, e, next) => {

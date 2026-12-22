@@ -10,6 +10,7 @@ const entry = (over: Partial<RegistryEntry>): RegistryEntry => ({
   sessionId: 'a',
   pid: 1,
   name: 'alpha',
+  isUserNamed: false,
   kind: 'interactive',
   status: 'busy',
   statusSince: 0,

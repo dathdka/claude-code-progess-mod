@@ -35,6 +35,8 @@ const ROOMY_GAP = 2
 const TIGHT_GAP = 1
 /** A list longer than this scrolls before the parts around it give up their rows. */
 const LIST_ROWS_KEPT = 6
+/** The same for the board and the opening screen, whose tasks take two rows each. */
+export const BOARD_ROWS_KEPT = 14
 
 /** The rows of each titled part, its title not counted; a part of 0 rows is not drawn. The first three stand above the tabs. */
 export type PartRows = { waiting: number; busy: number; finished: number; watches: number; repos: number; quota: number }
@@ -53,13 +55,13 @@ function heightOf({ waiting, busy, finished, watches, repos, quota, gap }: PartR
 const below = (count: number): number[] => Array.from({ length: count }, (_, i) => count - 1 - i)
 
 /**
- * Who gets the `room` rows left by the scene and the header. The list keeps its first rows: when it lacks them the gaps close,
+ * Who gets the `room` rows left by the scene and the header. The list keeps its first `kept` rows: when it lacks them the gaps close,
  * then the finished sessions go, the quota and the repositories lose rows from the bottom, and the watches, the busy sessions and
  * those that wait for the user go last. The list gets every row left over.
  */
-export function shareRows(room: number, wanted: PartRows & { tasks: number }): RowShares {
+export function shareRows(room: number, wanted: PartRows & { tasks: number }, kept = LIST_ROWS_KEPT): RowShares {
   const { tasks, ...parts } = wanted
-  const need = Math.max(1, Math.min(tasks, LIST_ROWS_KEPT))
+  const need = Math.max(1, Math.min(tasks, kept))
   const tight = { ...parts, gap: TIGHT_GAP }
   const bare = { ...tight, finished: 0, quota: 0, repos: 0 }
   const none = { ...bare, watches: 0, busy: 0, waiting: 0 }

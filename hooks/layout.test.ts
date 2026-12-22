@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { litWindows, sceneLayout, shareRows } from './layout'
+import { BOARD_ROWS_KEPT, litWindows, sceneLayout, shareRows } from './layout'
 
 test('a roomy pane gets the full 96x16 scene, wider panes still 96', () => {
   expect(sceneLayout(96, 40)).toEqual({ columns: 96, rows: 16, firstRow: 0 })
@@ -82,4 +82,11 @@ test('what is under watch outlives the repositories and goes before the busy ses
   const want = { ...WANT, watches: 2 }
   expect(shareRows(22, want)).toEqual({ gap: 1, ...ALL, watches: 2, finished: 0, quota: 0, repos: 0, tasks: 8 })
   expect(shareRows(18, want)).toEqual({ gap: 1, ...ALL, watches: 0, finished: 0, quota: 0, repos: 0, tasks: 8 })
+})
+
+test('the board keeps more rows than a list before the parts around it stay', () => {
+  const wanted = { waiting: 0, busy: 1, finished: 2, watches: 0, repos: 0, quota: 3, tasks: 30 }
+  expect(shareRows(24, wanted).finished).toBe(2)
+  const board = shareRows(24, wanted, BOARD_ROWS_KEPT)
+  expect([board.tasks >= BOARD_ROWS_KEPT, board.finished]).toEqual([true, 0])
 })
