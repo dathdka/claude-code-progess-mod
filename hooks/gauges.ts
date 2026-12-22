@@ -1,6 +1,7 @@
 import type { Limit, Readings } from '../types'
+import { GAP, leftWidth } from './style'
 
-export type Segment = { text: string; tone: 'text' | 'muted' | 'warn' }
+export type Segment = { text: string; tone: 'muted' | 'warn' }
 
 /** Percent at which a figure turns to the warning tone and the context toast fires. */
 export const WARN_PERCENT = 80
@@ -8,8 +9,8 @@ export const WARN_PERCENT = 80
 export const REARM_PERCENT = 70
 /** A quota window at or above this raises one toast per window. */
 export const LIMIT_TOAST_PERCENT = 90
-const CONTEXT_CELLS = 8
-const LIMIT_CELLS = 4
+/** Between two figures when the line has no width to fill. */
+const LOOSE_GAP = '   '
 const MS_PER_MINUTE = 60_000
 const MINUTES_PER_HOUR = 60
 const KINDS: ReadonlyArray<Limit['kind']> = ['five_hour', 'seven_day']
@@ -52,27 +53,35 @@ export function resetText(resetsAt: string | undefined, now: number): string | u
   return `${Math.floor(minutes / MINUTES_PER_HOUR)}h${String(minutes % MINUTES_PER_HOUR).padStart(2, '0')}m`
 }
 
-const bar = (percent: number, cells: number): string => {
-  const filled = Math.round((percent / 100) * cells)
+const figure = (label: string, percent: number, reset?: string): Segment => ({
+  text: `${label} ${percent}%${reset === undefined ? '' : `, reset ${reset}`}`,
+  tone: percent >= WARN_PERCENT ? 'warn' : 'muted',
+})
 
-  return `${'▰'.repeat(filled)}${'▱'.repeat(cells - filled)}`
+function figuresOf(readings: Readings, now: number, limits: readonly Limit[], isResetShown: boolean): Segment[] {
+  return [
+    ...(readings.context === undefined ? [] : [figure('context', readings.context)]),
+    ...limits.map(l => figure(limitName(l.kind), l.percent, isResetShown && l.percent >= WARN_PERCENT ? resetText(l.resetsAt, now) : undefined)),
+  ]
 }
 
-const lineLength = (segments: readonly Segment[]): number => segments.reduce((sum, segment) => sum + segment.text.length, 0)
+const spaces = (count: number): Segment => ({ text: ' '.repeat(count), tone: 'muted' })
 
-function buildGauges(readings: Readings, now: number, limits: readonly Limit[], isResetShown: boolean): Segment[] {
-  const out: Segment[] = []
-  const add = (label: string, percent: number, cells: number, reset: string | undefined): void => {
-    if (out.length > 0) out.push({ text: '   ', tone: 'muted' })
-    out.push({ text: `${label} `, tone: 'muted' }, { text: `${bar(percent, cells)} ${percent}%`, tone: percent >= WARN_PERCENT ? 'warn' : 'text' })
-    if (reset !== undefined) out.push({ text: ` ↻${reset}`, tone: 'muted' })
-  }
-  if (readings.context !== undefined) add('ctx', readings.context, CONTEXT_CELLS, undefined)
-  for (const limit of limits) {
-    add(limitName(limit.kind), limit.percent, LIMIT_CELLS, isResetShown && limit.percent >= WARN_PERCENT ? resetText(limit.resetsAt, now) : undefined)
-  }
+/** The figures spread over `width` like the pane's other lines: first column, second column, right edge. Undefined when they do not fit. */
+function spread(figures: readonly Segment[], width: number): Segment[] | undefined {
+  const [first, second, third] = figures
+  if (first === undefined) return undefined
+  if (!Number.isFinite(width)) return figures.flatMap((f, i) => (i === 0 ? [f] : [{ text: LOOSE_GAP, tone: 'muted' as const }, f]))
+  if (second === undefined) return first.text.length <= width ? [first] : undefined
+  if (third === undefined) {
+    const gap = width - first.text.length - second.text.length
 
-  return out
+    return gap < GAP ? undefined : [first, spaces(gap), second]
+  }
+  const firstGap = Math.max(GAP, leftWidth(width) - first.text.length)
+  const secondGap = width - first.text.length - firstGap - second.text.length - third.text.length
+
+  return secondGap < GAP ? undefined : [first, spaces(firstGap), second, spaces(secondGap), third]
 }
 
 /**
@@ -81,15 +90,18 @@ function buildGauges(readings: Readings, now: number, limits: readonly Limit[], 
  */
 export function formatGauges(readings: Readings, now: number, width = Number.POSITIVE_INFINITY): Segment[] | undefined {
   const tries = [
-    buildGauges(readings, now, readings.limits, true),
-    buildGauges(readings, now, readings.limits, false),
-    buildGauges(readings, now, readings.limits.slice(0, 1), false),
-    buildGauges(readings, now, [], false),
+    figuresOf(readings, now, readings.limits, true),
+    figuresOf(readings, now, readings.limits, false),
+    figuresOf(readings, now, readings.limits.slice(0, 1), false),
+    figuresOf(readings, now, [], false),
   ]
-  const fitting = tries.find(segments => lineLength(segments) <= width) ?? tries[3] ?? []
-  const line = fitting.length > 0 ? fitting : (tries.find(segments => segments.length > 0) ?? [])
+  for (const figures of tries) {
+    const line = spread(figures, width)
+    if (line !== undefined) return line
+  }
+  const first = tries[1]?.[0]
 
-  return line.length === 0 ? undefined : line
+  return first === undefined ? undefined : [first]
 }
 
 /** One alarm per crossing of 80%: fires when armed and at or above it, re-arms below 70%, nothing in between. */

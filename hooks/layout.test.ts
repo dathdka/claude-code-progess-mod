@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { litWindows, sceneLayout, stripRoom } from './layout'
+import { litWindows, sceneLayout, shareRows } from './layout'
 
 test('a roomy pane gets the full 96x16 scene, wider panes still 96', () => {
   expect(sceneLayout(96, 40)).toEqual({ columns: 96, rows: 16, firstRow: 0 })
@@ -49,13 +49,27 @@ test('lit windows never go down as tasks finish', () => {
   }
 })
 
-test('the strip gets the rows left after the chrome, scene, sessions block and one task row', () => {
-  expect(stripRoom(40, 16, 0, 5)).toBe(5)
-  expect(stripRoom(40, 16, 5, 5)).toBe(5)
-  expect(stripRoom(24, 9, 0, 5)).toBe(5)
-  expect(stripRoom(12, 0, 0, 5)).toBe(4)
-  expect(stripRoom(10, 0, 0, 5)).toBe(2)
-  expect(stripRoom(8, 0, 3, 5)).toBe(0)
-  expect(stripRoom(40, 16, 0, 2)).toBe(2)
-  expect(stripRoom(40, 16, 0, 0)).toBe(0)
+const WANT = { tasks: 8, sessions: 2, strip: 3 }
+
+test('a roomy pane gives everyone their rows and the reply field its full height', () => {
+  expect(shareRows(30, WANT)).toEqual({ reply: 'full', sessions: 2, strip: 3, tasks: 17 })
+})
+
+test('a tighter pane makes the reply compact, then drops strip lines from the bottom, then the sessions, before it hides a task', () => {
+  expect(shareRows(19, WANT)).toEqual({ reply: 'compact', sessions: 2, strip: 3, tasks: 9 })
+  expect(shareRows(16, WANT)).toEqual({ reply: 'compact', sessions: 2, strip: 1, tasks: 8 })
+  expect(shareRows(14, WANT)).toEqual({ reply: 'compact', sessions: 2, strip: 0, tasks: 8 })
+  expect(shareRows(12, WANT)).toEqual({ reply: 'compact', sessions: 0, strip: 0, tasks: 9 })
+  expect(shareRows(9, WANT)).toEqual({ reply: 'none', sessions: 0, strip: 0, tasks: 9 })
+  expect(shareRows(0, WANT)).toEqual({ reply: 'none', sessions: 0, strip: 0, tasks: 1 })
+})
+
+test('a long list keeps ten rows, not the whole pane, and the parts never exceed the room', () => {
+  expect(shareRows(24, { tasks: 40, sessions: 2, strip: 3 })).toEqual({ reply: 'full', sessions: 2, strip: 3, tasks: 11 })
+  for (let room = 1; room < 40; room += 1) {
+    const got = shareRows(room, WANT)
+    const reply = got.reply === 'full' ? 6 : got.reply === 'compact' ? 3 : 0
+    const used = reply + (got.sessions > 0 ? got.sessions + 1 : 0) + (got.strip > 0 ? got.strip + 1 : 0) + got.tasks
+    expect(used).toBe(room)
+  }
 })

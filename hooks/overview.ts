@@ -1,15 +1,13 @@
 import type { SessionRow, SessionState } from '../types'
 import { formatDuration } from './progress'
 import type { ProgressRecord, RegistryEntry } from './share'
-import { truncate } from './style'
+import { columns } from './style'
 
 export const MAX_ROWS = 5
 const INTERACTIVE = 'interactive'
-const BAR_CELLS = 6
 const ID_PREFIX = 8
-const MARKS: Readonly<Record<SessionState, string>> = { waiting: '◆', busy: '▶', other: '·' }
 
-export type RowText = { mark: string; name: string; progress: string; detail: string }
+export type RowText = { name: string; progress: string; detail: string }
 
 const isFinished = (done: number, total: number): boolean => total > 0 && done >= total
 
@@ -69,26 +67,20 @@ export function visibleRows(rows: readonly SessionRow[]): { shown: SessionRow[];
   return { shown: rows.slice(0, MAX_ROWS), more: Math.max(0, rows.length - MAX_ROWS) }
 }
 
-function miniBar(done: number, total: number): string {
-  const filled = Math.min(BAR_CELLS, Math.round((done / total) * BAR_CELLS))
-
-  return `${'▰'.repeat(filled)}${'▱'.repeat(BAR_CELLS - filled)}`
-}
-
 function detailOf(row: SessionRow, now: number): string {
   const since = row.state === 'waiting' ? row.waitSince : row.statusSince
   const age = since > 0 ? ` ${formatDuration(now - since)}` : ''
   if (row.state === 'waiting') return row.waitKind === 'permission' ? `chờ duyệt${age}` : `chờ bạn${age}`
-  if (row.state === 'busy') return row.current === '' ? 'busy' : row.current
+  if (row.state === 'busy') return row.current === '' ? 'đang chạy' : row.current
   if (row.status === 'idle') return 'xong'
 
   return `${row.status === '' ? '?' : row.status}${age}`
 }
 
 export function describeRow(row: SessionRow, now: number): RowText {
-  const progress = !row.hasProgress ? '' : row.total === 0 ? 'no tasks' : `${miniBar(row.done, row.total)} ${row.done}/${row.total}`
+  const progress = row.hasProgress && row.total > 0 ? `${row.done} / ${row.total}` : ''
 
-  return { mark: MARKS[row.state], name: row.account === '' ? row.name : `${row.account}·${row.name}`, progress, detail: detailOf(row, now) }
+  return { name: row.account === '' ? row.name : `${row.account} ${row.name}`, progress, detail: detailOf(row, now) }
 }
 
 /** Sessions whose state was busy at the last poll and is waiting now (idle with work left, a question, or a permission dialog). The first poll (no `before`) is not news. */
@@ -98,16 +90,9 @@ export function newlyWaiting(before: ReadonlyMap<string, string> | undefined, ro
   return rows.filter(r => r.state === 'waiting' && before.get(r.sessionId) === 'busy')
 }
 
-const NAME_WIDTH = 14
-const PROGRESS_WIDTH = 12
-
-/** A row cut to fit `width` cells, in three columns the pane colours separately. */
-export function layoutRow(text: RowText, width: number): { head: string; progress: string; detail: string } {
-  const head = `${text.mark} ${truncate(text.name, NAME_WIDTH).padEnd(NAME_WIDTH)}`
-  const progress = text.progress.padEnd(PROGRESS_WIDTH)
-  const room = Math.max(0, width - head.length - PROGRESS_WIDTH - 2)
-
-  return { head, progress, detail: truncate(text.detail, room) }
+/** A session's line in three columns that fill `width`, coloured separately by the pane. */
+export function layoutRow(text: RowText, width: number): { left: string; middle: string; right: string } {
+  return columns(text.name, text.detail, text.progress, width)
 }
 
 /** `/task-progress-tell <name> <text>`: the first word picks the session, the rest is the message. */

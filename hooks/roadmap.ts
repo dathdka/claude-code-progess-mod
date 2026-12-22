@@ -1,7 +1,8 @@
 import type { Plan, RoadmapPhase, RoadmapStatus } from '../types'
 import { phaseDoneCount } from './plan'
-import type { PlanLine, Tone } from './planview'
-import { truncate } from './style'
+import { scrolledLines } from './listwindow'
+import { GAP, truncate, withCount } from './style'
+import type { PaneLine, Tone } from './style'
 
 /** The file looked for beside each tracked plan, and in the project's plans directory. */
 export const ROADMAP_FILE = 'roadmap.md'
@@ -15,7 +16,6 @@ const PAD_MAX = 8
 const LINE_MAX = 512
 /** A table row may be longer than a heading: the Status cell is often the last one. */
 const ROW_MAX = 4096
-const BAR_CELLS = 8
 const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g
 const FENCE = /^\s*(`{3,}|~{3,})/
 const DELIMITER = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/
@@ -24,8 +24,8 @@ const GOAL_HEADER = /^(goal|goals|description|summary|objective|scope)$/i
 const MD_LINK = /\]\(([^)\s]+\.md)\)/g
 const DONE = /^(done|complete|completed|finished|shipped|✅|✔️?|x)$/i
 const ACTIVE = /^(in[ _-]?progress|active|wip|doing|current|started|🚧|▶)$/i
-const MARK: Record<RoadmapStatus, string> = { done: '✔', active: '▶', pending: '○' }
-const TONE: Record<RoadmapStatus, Tone> = { done: 'success', active: 'active', pending: 'muted' }
+const MARK: Readonly<Record<RoadmapStatus, string>> = { done: '✓', active: '●', pending: ' ' }
+const TONE: Readonly<Record<RoadmapStatus, Tone>> = { done: 'dim', active: 'lamp', pending: 'text' }
 
 /** A cell's text without Markdown emphasis, code ticks or link targets. */
 const cellText = (cell: string, max = NAME_MAX): string =>
@@ -103,23 +103,6 @@ export function roadmapPaths(planPathsRecentFirst: readonly string[], cwd: strin
   return [...new Set(dirs.filter(d => d.startsWith('/')).map(d => `${d}${ROADMAP_FILE}`))]
 }
 
-/**
- * The pane's roadmap line: `Roadmap 2/9  ✔P0 ✔P1 ▶P2a ○P2b …` when every phase fits, else `Roadmap 2/9 ▰▰▱▱▱▱▱▱ ▶ P2a` (the
- * active phase, or the next one), cut to the width.
- */
-export function roadmapLine(phases: readonly RoadmapPhase[], width: number): { text: string; isDone: boolean } {
-  const done = phases.filter(p => p.status === 'done').length
-  const isDone = phases.length > 0 && done === phases.length
-  const head = `Roadmap ${done}/${phases.length}`
-  const full = `${head}  ${phases.map(p => `${MARK[p.status]}${p.name}`).join(' ')}`
-  if (full.length <= width) return { text: full, isDone }
-  const filled = phases.length === 0 ? 0 : Math.round((done / phases.length) * BAR_CELLS)
-  const focus = phases.find(p => p.status === 'active') ?? phases.find(p => p.status !== 'done')
-  const tail = focus === undefined ? '✔' : `${MARK[focus.status]} ${focus.name}`
-
-  return { text: truncate(`${head} ${'▰'.repeat(filled)}${'▱'.repeat(BAR_CELLS - filled)} ${tail}`, width), isDone }
-}
-
 /** The saved roadmap phases; none for a state of another shape, and a phase saved without goal or plans (0.10.0) gets empty ones. */
 export const roadmapPhasesOf = (state: unknown): RoadmapPhase[] =>
   Array.isArray(state)
@@ -154,41 +137,23 @@ export function roadmapProgress(phases: readonly RoadmapPhase[], tracked: Readon
   })
 }
 
-/** The first and last phase shown in `rows` rows around `focus`, with room for a `↑ N` row above and a `… +N` row below. */
-function windowOf(count: number, focus: number, rows: number): { start: number; end: number } {
-  if (count <= rows) return { start: 0, end: count }
-  if (rows < 3) {
-    const start = Math.max(0, Math.min(focus, count - rows))
-    return { start, end: start + rows }
-  }
-  const fits = (start: number) => count - start <= rows - (start > 0 ? 1 : 0)
-  let start = Math.max(0, focus - 1)
-  while (start > 0 && fits(start - 1)) start -= 1
-  const room = rows - (start > 0 ? 1 : 0)
-  if (count - start <= room) return { start, end: count }
-  // one row goes to `… +N`: a window too small for the phase before the current one starts at the current one
-  const body = room - 1
-  if (focus >= start + body) start = Math.max(1, focus - body + 1)
+/** The phase to keep in view: the active one, else the next one that is not done, else the first. */
+function focusOf(phases: readonly RoadmapPhase[]): number {
+  const active = phases.findIndex(p => p.status === 'active')
 
-  return { start, end: start + body }
+  return Math.max(0, active === -1 ? phases.findIndex(p => p.status !== 'done') : active)
 }
 
 /** The roadmap view: one row per phase (mark, name, goal, plan progress), scrolled to keep the current phase in `maxRows` rows. */
-export function roadmapRows(phases: readonly RoadmapPhase[], progress: readonly PhaseProgress[], maxRows: number, width: number): PlanLine[] {
-  const focus = Math.max(0, phases.findIndex(p => p.status === 'active') === -1 ? phases.findIndex(p => p.status !== 'done') : phases.findIndex(p => p.status === 'active'))
-  const { start, end } = windowOf(phases.length, focus, Math.max(1, maxRows))
+export function roadmapRows(phases: readonly RoadmapPhase[], progress: readonly PhaseProgress[], maxRows: number, width: number): PaneLine[] {
   const pad = Math.min(PAD_MAX, Math.max(...phases.map(p => p.name.length)))
-  const rows = phases.slice(start, end).map((phase, offset): PlanLine => {
-    const p = progress[start + offset]
-    const tail = p === undefined ? '' : `  ${p.done}/${p.total}`
+
+  return scrolledLines(phases, focusOf(phases), maxRows, (phase, index) => {
+    const p = progress[index]
     const head = `${MARK[phase.status]} ${truncate(phase.name, pad).padEnd(pad)}`
-    const room = width - head.length - 2 - tail.length
-    const goal = phase.goal === '' || room < 2 ? '' : `  ${truncate(phase.goal, room)}`
+    const goal = phase.goal === '' ? '' : `${' '.repeat(GAP)}${phase.goal}`
+    const count = p === undefined ? '' : `${p.done} / ${p.total}`
 
-    return { text: truncate(`${head}${goal}${tail}`.trimEnd(), width), tone: TONE[phase.status], isBold: phase.status === 'active' }
+    return { text: withCount(`${head}${goal}`.trimEnd(), count, width), tone: TONE[phase.status], isBold: phase.status === 'active' }
   })
-  const above: PlanLine[] = start > 0 && maxRows >= 3 ? [{ text: `↑ ${start}`, tone: 'muted', isBold: false }] : []
-  const below: PlanLine[] = end < phases.length && maxRows >= 3 ? [{ text: `… +${phases.length - end}`, tone: 'muted', isBold: false }] : []
-
-  return [...above, ...rows, ...below]
 }

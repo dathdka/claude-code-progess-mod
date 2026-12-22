@@ -11,14 +11,14 @@ const resumeAtom = atom({ plugin: 'task-progress', key: 'resume' } as const, EMP
 
 type Ui = ReturnType<EngineInterface['ui']['resolve']>
 
-/** The band: the waiting line (accent) over this session's resume card (muted, its first line plain). */
+/** The band: the waiting line (lamp) over this session's resume card (muted, its first line plain). */
 export function bandTree(ui: Ui, waiting: string, card: readonly string[]) {
   const { Box, Text } = ui
 
   return (
     <Box flexDirection="column">
       {waiting !== '' && (
-        <Text color={COLORS.accent} wrap="truncate-end">
+        <Text color={COLORS.lamp} wrap="truncate-end">
           {waiting}
         </Text>
       )}

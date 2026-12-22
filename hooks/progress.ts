@@ -18,14 +18,13 @@ export function remainingMs(elapsedMs: number, done: number, total: number): num
   return (elapsedMs / done) * (total - done)
 }
 
+/** What the header says about time: an estimate of what is left, or how long the finished list took. */
 export function timingText(elapsedMs: number, done: number, total: number, isFinished: boolean): string {
   if (total === 0 || elapsedMs <= 0) return ''
-  if (isFinished) return `${formatDuration(elapsedMs)} total`
+  if (isFinished) return `xong sau ${formatDuration(elapsedMs)}`
   const left = remainingMs(elapsedMs, done, total)
 
-  return left === undefined
-    ? formatDuration(elapsedMs)
-    : `${formatDuration(elapsedMs)} · ~${formatDuration(left)} left`
+  return left === undefined ? '' : `còn khoảng ${formatDuration(left)}`
 }
 
 /** True when the list has tasks and every one is completed. */

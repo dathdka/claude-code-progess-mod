@@ -19,6 +19,10 @@ COLORS = 256
 SUPERSAMPLE = 4
 LIGHT = (255, 226, 140)
 HALO = (255, 150, 40)
+# the pane's card colour (COLORS.card in hooks/style.ts): the bottom of the painting fades into it
+CARD = (23, 29, 39)
+FADE_SHARE = 0.3
+FADE_CURVE = 1.6
 # light left on the brightest stone inside a lancet, 0-255
 MULLION = 90
 # lancets (x0, y0, x1, y1) per window group, in the order they light up; the gate comes last
@@ -82,9 +86,20 @@ def light(base, groups):
     return Image.composite(Image.new('RGB', base.size, LIGHT), out, ImageChops.multiply(mask, glass))
 
 
+def faded(image):
+    """The image with its bottom rows fading into the card, the last one all card."""
+    rows = int(image.height * FADE_SHARE)
+    mask = Image.new('L', image.size, 0)
+    draw = ImageDraw.Draw(mask)
+    for i in range(rows):
+        y = image.height - rows + i
+        draw.line((0, y, image.width, y), fill=int(255 * (i / (rows - 1)) ** FADE_CURVE))
+    return Image.composite(Image.new('RGB', image.size, CARD), image, mask)
+
+
 def frames():
     base = Image.open(SOURCE).convert('RGB').crop(CROP)
-    return [light(base, GROUPS[:n]).resize(SIZE, Image.LANCZOS) for n in range(len(GROUPS) + 1)]
+    return [faded(light(base, GROUPS[:n]).resize(SIZE, Image.LANCZOS)) for n in range(len(GROUPS) + 1)]
 
 
 def quantized(images):
@@ -103,7 +118,7 @@ def main():
         image.save(os.path.join(OUT, f'{n:02d}.png'), optimize=True)
     if '--preview' in sys.argv:
         shown = [images[n].convert('RGB') for n in (0, 8, 16)]
-        sheet = Image.new('RGB', (SIZE[0], SIZE[1] * 3 + 20), (20, 23, 28))
+        sheet = Image.new('RGB', (SIZE[0], SIZE[1] * 3 + 20), CARD)
         for i, image in enumerate(shown):
             sheet.paste(image, (0, i * (SIZE[1] + 10)))
         sheet.save(sys.argv[sys.argv.index('--preview') + 1])

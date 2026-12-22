@@ -13,8 +13,9 @@ export const GAUGE_STALE_MS = 30_000
 
 /** The tool the pane registers for the model's task list. */
 export const PROGRESS_TOOL = 'mcp__task-progress__progress'
-export const CARD_PADDING = 1
-export const DEFAULT_COLUMNS = 24
+/** Blank columns on each side of the pane's text; the scene runs to the edges. */
+export const SIDE_PADDING = 2
+export const DEFAULT_COLUMNS = 26
 export const DEFAULT_SOUND_SECONDS = 12
 export const MIN_SOUND_SECONDS = 1
 export const MAX_SOUND_SECONDS = 120
