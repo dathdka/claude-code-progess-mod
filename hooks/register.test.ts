@@ -2510,7 +2510,8 @@ test('no line of the pane wraps, whatever the names hold (wide characters)', asy
   const ui = await mountPane($)
 
   const wide = (await ui.findAll({ type: 'Text', text: /日本|絵文字/ })).filter(t => t.props.wrap !== undefined)
-  expect(wide.length).toBe(3)
+  // the task, the branch, and the session in its row and on its card
+  expect(wide.length).toBe(4)
   expect(wide.every(t => t.props.wrap === 'truncate-end')).toBe(true)
   await ui.unmount()
 })

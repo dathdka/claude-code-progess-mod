@@ -4,8 +4,8 @@ import { GAP, truncate } from './style'
 import type { Segment } from './style'
 
 export type GroupId = 'waiting' | 'busy' | 'finished'
-/** One line; `press` is the waiting session a press on it writes to. */
-export type SessionLine = { cells: Segment[]; press?: SessionRow }
+/** One line and the session it tells of; `press` is the waiting session a press on it writes to. */
+export type SessionLine = { cells: Segment[]; about: string; press?: SessionRow }
 /** The other sessions in one state: how many there are, and the lines of those shown. */
 export type SessionGroup = { id: GroupId; title: string; count: number; lines: SessionLine[] }
 
@@ -39,14 +39,14 @@ function linesOf(id: GroupId, row: SessionRow, now: number, widths: Widths): Ses
     const waitFor = row.waitFor ?? ''
 
     return [
-      { cells: nameLine(row, ageOf(row.waitSince, now), widths, { name: 'lamp', right: 'lamp' }, true), press: row },
-      { cells: [{ text: `${' '.repeat(widths.label)}${truncate(waitFor, Math.max(0, widths.full - widths.label))}`, tone: 'text' }] },
+      { cells: nameLine(row, ageOf(row.waitSince, now), widths, { name: 'lamp', right: 'lamp' }, true), about: row.sessionId, press: row },
+      { cells: [{ text: `${' '.repeat(widths.label)}${truncate(waitFor, Math.max(0, widths.full - widths.label))}`, tone: 'text' }], about: row.sessionId },
     ]
   }
-  if (id === 'busy') return [{ cells: nameLine(row, row.hasProgress && row.total > 0 ? `${row.done} / ${row.total}` : '', widths, { name: 'muted', right: 'muted' }) }]
+  if (id === 'busy') return [{ cells: nameLine(row, row.hasProgress && row.total > 0 ? `${row.done} / ${row.total}` : '', widths, { name: 'muted', right: 'muted' }), about: row.sessionId }]
   const status = row.status === 'idle' ? '' : row.status === '' ? '?' : row.status
 
-  return [{ cells: nameLine(row, [status, ageOf(row.statusSince, now)].filter(t => t !== '').join(' '), widths, { name: 'dim', right: 'dim' }) }]
+  return [{ cells: nameLine(row, [status, ageOf(row.statusSince, now)].filter(t => t !== '').join(' '), widths, { name: 'dim', right: 'dim' }), about: row.sessionId }]
 }
 
 /** The other sessions grouped by state, in the order the user needs them; a group without sessions is left out. */

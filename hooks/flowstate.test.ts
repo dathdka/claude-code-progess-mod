@@ -113,9 +113,10 @@ test('a press on a task opens it and a second press closes it', { options: OPTIO
   const { ui, press } = await begin($, on)
   await press('tab-flow')
   await press('task-a')
-  expect(await has(ui, /● Check/)).toBe(true)
+  // the hidden card of the task has its steps too, without the indent
+  expect(await has(ui, /^ {2}● Check/)).toBe(true)
   await press('task-a')
-  expect(await has(ui, /● Check/)).toBe(false)
+  expect(await has(ui, /^ {2}● Check/)).toBe(false)
 })
 
 test('the tabs keep their row whichever view is open and whoever waits', { options: OPTIONS }, async ($, on) => {

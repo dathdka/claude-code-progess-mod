@@ -4,6 +4,9 @@ import type { Level, Repo, SessionRow } from '../types'
 import { LEVEL_GAP, levelLabels } from './autonomy'
 import type { FlowAct, FlowLine } from './flow'
 import type { NextTarget } from './next'
+import { SIDE_PADDING } from './constants'
+import { LENS_ROWS } from './lens'
+import type { Card } from './lens'
 import { repoLine, repoName } from './repos'
 import type { SessionLine } from './sessiongroups'
 import { COLORS, ruleBetween } from './style'
@@ -45,17 +48,44 @@ function segmentLine(ui: Ui, row: readonly Segment[]) {
   )
 }
 
+/** A row that shows the card of what it tells of while the pointer is on it: nothing is asked of the mod, the terminal does it. */
+function lensed(ui: Ui, about: string, row: ReturnType<typeof segmentLine>) {
+  const { Box } = ui
+
+  return (
+    <Box flexDirection="column" flexShrink={0} hover={{ scope: `lens-${about}` }}>
+      {row}
+    </Box>
+  )
+}
+
+/** A card over the advice, under the painting; shown by its row's hover, or always when `isOpen`. */
+export function lensCard(ui: Ui, about: string, card: Card, top: number, width: number, isOpen = false) {
+  const { Box } = ui
+  const shown = isOpen ? {} : { display: 'none' as const, hover: { scope: `lens-${about}`, display: 'flex' as const } }
+
+  return (
+    <Box position="absolute" left={0} top={top} width={width} height={LENS_ROWS} paddingX={SIDE_PADDING} flexDirection="column" backgroundColor={COLORS.lens} {...shown}>
+      {segmentLines(ui, card)}
+    </Box>
+  )
+}
+
 /** The rows of a session group; the name of a waiting session is a button. */
 export function sessionLines(ui: Ui, lines: readonly SessionLine[], onPress: (row: SessionRow) => unknown) {
   const { Button } = ui
 
-  return lines.map(({ cells, press }) =>
-    press === undefined ? (
-      segmentLine(ui, cells)
-    ) : (
-      <Button key={`tell-${press.sessionId}`} plain label={press.name} onPress={() => onPress(press)}>
-        {segmentLine(ui, cells)}
-      </Button>
+  return lines.map(({ cells, about, press }) =>
+    lensed(
+      ui,
+      about,
+      press === undefined ? (
+        segmentLine(ui, cells)
+      ) : (
+        <Button key={`tell-${press.sessionId}`} plain label={press.name} onPress={() => onPress(press)}>
+          {segmentLine(ui, cells)}
+        </Button>
+      ),
     ),
   )
 }
@@ -79,10 +109,12 @@ export function flowRows(ui: Ui, lines: readonly FlowLine[], onTask: (key: strin
     if (press === undefined) return segmentLine(ui, cells)
     const isFirst = lines.findIndex(l => l.press === press) === index
 
-    return (
+    return lensed(
+      ui,
+      press,
       <Button key={isFirst ? `task-${press}` : `task-${press}-more`} plain label={cells[0]?.text.trim() ?? press} onPress={() => onTask(press)}>
         {segmentLine(ui, cells)}
-      </Button>
+      </Button>,
     )
   })
 }

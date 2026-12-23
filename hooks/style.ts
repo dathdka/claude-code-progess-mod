@@ -4,6 +4,7 @@
  */
 export const COLORS = {
   card: '#171d27',
+  lens: '#232c3a',
   text: '#d3d9e2',
   muted: '#94a0b2',
   dim: '#8390a4',

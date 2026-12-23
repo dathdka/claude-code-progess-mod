@@ -1,4 +1,4 @@
-import type { Board, FlowGroup, FlowNews, FlowStep, FlowTask } from '../types'
+import type { Board, Built, FlowGroup, FlowNews, FlowStep, FlowTask } from '../types'
 import { formatDuration } from './progress'
 import { GAP, ruleBetween, truncate } from './style'
 import type { Segment, Tone } from './style'
@@ -9,6 +9,7 @@ const HOUR_MS = 3_600_000
 const MAX_TASKS = 60
 const MAX_TITLE = 90
 const MAX_PROMPT = 400
+const MAX_BUILT = 200
 const SAFE_KEY = /^[A-Za-z0-9_][\w./-]{0,99}$/
 const WEB_LINK = /^https:\/\/\S{1,300}$/
 const GROUPS: ReadonlyArray<{ id: FlowGroup; title: string }> = [
@@ -72,6 +73,12 @@ function parseTask(value: unknown): FlowTask[] {
 
 const parseNews = (value: unknown): FlowNews[] => (isRecord(value) ? [{ title: plain(value.title), text: plain(value.text), when: plain(value.when) }] : [])
 
+function parseBuilt(value: unknown): Built[] {
+  if (!isRecord(value) || typeof value.key !== 'string' || !SAFE_KEY.test(value.key)) return []
+
+  return [{ key: value.key, title: plain(value.title) || value.key, at: count(value.at), link: typeof value.link === 'string' && WEB_LINK.test(value.link) ? value.link : '' }]
+}
+
 /** What the board script printed; undefined for anything that is no board of this version. */
 export function parseBoard(stdout: string): Board | undefined {
   let value: unknown
@@ -92,6 +99,7 @@ export function parseBoard(stdout: string): Board | undefined {
     done: count(counts.done),
     newsSince: plain(news.since),
     news: listOf(news.items).flatMap(parseNews),
+    built: listOf(value.built).slice(0, MAX_BUILT).flatMap(parseBuilt),
   }
 }
 

@@ -17,7 +17,7 @@ const BOARD_TIMEOUT_MS = 180_000
 const MARK_TIMEOUT_MS = 10_000
 /** Before each scroll to the rows a press opened: the second is for a terminal that was slow to draw them. */
 const REVEAL_WAITS_MS: readonly number[] = [100, 200]
-const NO_BOARD: Board = { at: 0, problem: '', tasks: [], todo: 0, done: 0, newsSince: '', news: [] }
+const NO_BOARD: Board = { at: 0, problem: '', tasks: [], todo: 0, done: 0, newsSince: '', news: [], built: [] }
 /** Kept with the transcript: a resumed session knows which name was the mod's and which is the user's. */
 const GIVEN_NAME = { plugin: 'task-progress', key: 'givenName' } as const
 

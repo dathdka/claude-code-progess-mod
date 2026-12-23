@@ -91,11 +91,15 @@ export type FlowStep = { name: string; state: 'done' | 'now' | 'todo' | 'skipped
 /** A task as the board script sees it, over every repository it touches. `step` is 1 to 5, 0 when unknown; `name` is what a session that works on it is called. */
 export type FlowTask = { key: string; name: string; title: string; tag: string; step: number; group: FlowGroup; since: number; status: string; isStuck: boolean; trail: FlowStep[]; notes: string[]; links: string[]; prompt: string; branches: string[] }
 export type FlowNews = { title: string; text: string; when: string }
+/** A task that reached production this month: a house beside the castle. `link` is the request a press copies, '' without one. */
+export type Built = { key: string; title: string; at: number; link: string }
+/** Fireworks over the castle: when they began, and what picks their colours. */
+export type Show = { at: number; seed: number }
 /** The board as the script last printed it; `at` = when its sources were read, `problem` = the source that failed. */
-export type Board = { at: number; problem: string; tasks: FlowTask[]; todo: number; done: number; newsSince: string; news: FlowNews[] }
+export type Board = { at: number; problem: string; tasks: FlowTask[]; todo: number; done: number; newsSince: string; news: FlowNews[]; built: Built[] }
 
 declare module 'claude-code' {
   interface PluginState {
-    'task-progress': { todos: Item[]; tasks: Item[]; startedAt: number; finishedAt: number; idleCalls: number; sessions: SessionRow[]; gauges: GaugeState | null; quotas: AccountQuota[]; activity: Activity; repos: Repo[]; plan: PlanState | null; planView: PlanView; resume: Resume; autonomy: Autonomy; wasRaised: boolean; watches: Watch[]; board: Board | null; openTask: string; givenName: string; away: Away }
+    'task-progress': { todos: Item[]; tasks: Item[]; startedAt: number; finishedAt: number; idleCalls: number; sessions: SessionRow[]; gauges: GaugeState | null; quotas: AccountQuota[]; activity: Activity; repos: Repo[]; plan: PlanState | null; planView: PlanView; resume: Resume; autonomy: Autonomy; wasRaised: boolean; watches: Watch[]; board: Board | null; openTask: string; givenName: string; away: Away; hovered: string; show: Show | null }
   }
 }

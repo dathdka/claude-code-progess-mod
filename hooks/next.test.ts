@@ -14,7 +14,7 @@ const row = (name: string, change: Partial<SessionRow> = {}): SessionRow => ({
 const task = (key: string, change: Partial<FlowTask> = {}): FlowTask => ({
   key, name: key, title: `Title of ${key}`, tag: '', step: 3, group: 'you', since: NOW - DAY, status: `Status of ${key}`, isStuck: false, trail: [{ name: 'Check', state: 'now', text: '', when: '' }], notes: [], links: [], prompt: '', branches: [], ...change,
 })
-const board = (tasks: FlowTask[], todo = 0): Board => ({ at: NOW, problem: '', tasks, todo, done: 0, newsSince: '', news: [] })
+const board = (tasks: FlowTask[], todo = 0): Board => ({ at: NOW, problem: '', tasks, todo, done: 0, newsSince: '', news: [], built: [] })
 const titles = (rows: SessionRow[], b: Board | null) => nextUp(rows, b, NOW).title
 
 test('a permission dialog comes first, then the answer that waited longest, then the tasks', () => {
