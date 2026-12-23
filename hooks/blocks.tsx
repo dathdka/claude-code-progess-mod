@@ -9,7 +9,7 @@ import { LENS_ROWS } from './lens'
 import type { Card } from './lens'
 import { repoLine, repoName } from './repos'
 import type { SessionLine } from './sessiongroups'
-import { COLORS, ruleBetween } from './style'
+import { COLORS, FILLS, ruleBetween } from './style'
 import type { PaneLine, Segment, Tone } from './style'
 
 /** Cells before and between the buttons of an open task. */
@@ -42,7 +42,7 @@ function segmentLine(ui: Ui, row: readonly Segment[]) {
   return (
     <Text wrap="truncate-end">
       {row.map(segment => (
-        <Text bold={segment.isBold === true} color={COLORS[segment.tone]}>{segment.text}</Text>
+        <Text bold={segment.isBold === true} color={COLORS[segment.tone]} {...(segment.fill === undefined ? {} : { backgroundColor: FILLS[segment.fill] })}>{segment.text}</Text>
       ))}
     </Text>
   )

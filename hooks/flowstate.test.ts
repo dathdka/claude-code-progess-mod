@@ -13,11 +13,11 @@ const task = (key: string, change: object = {}) => ({
 })
 const boardText = (tasks: object[], change: object = {}) => JSON.stringify({ v: 1, at: NOW, problem: '', tasks, counts: { todo: 0, done: 0 }, news: { since: '', items: [] }, ...change })
 
-type Seen = { runs: Array<{ argv: readonly string[]; stdin?: string }>; toasts: string[]; copied: string[]; box: string; board: string; exitCode: number; branch: string; entry: object }
+type Seen = { runs: Array<{ argv: readonly string[]; stdin?: string }>; toasts: string[]; copied: string[]; box: string; board: string; exitCode: number; branch: string; entry: object; usage: object }
 
 /** The engine beneath the mod: the board script, git, the prompt box, the clipboard and the session's own registry entry. */
 function world(on: On): Seen {
-  const seen: Seen = { runs: [], toasts: [], copied: [], box: '', board: boardText([task('a'), task('b')]), exitCode: 0, branch: 'dev-a', entry: { name: 'A topic', nameSource: 'auto' } }
+  const seen: Seen = { runs: [], toasts: [], copied: [], box: '', board: boardText([task('a'), task('b')]), exitCode: 0, branch: 'dev-a', entry: { name: 'A topic', nameSource: 'auto' }, usage: {} }
   on('ui.status', () => ({ value: undefined }))
   on('ui.log', () => ({ value: undefined }))
   on('ui.toast', (_$, e) => {
@@ -43,7 +43,7 @@ function world(on: On): Seen {
   on('command.register', () => ({ value: { isRegistered: true } }) as never)
   on('tool.register', () => ({ value: { isRegistered: true } }) as never)
   on('ui.open', () => ({ value: { isPlaced: true } }) as never)
-  on('session.usage', () => ({ value: {} }) as never)
+  on('session.usage', () => ({ value: seen.usage }) as never)
   on('fs.write', () => ({ value: undefined }) as never)
   on('fs.list', (_$, e) => ({ value: (e as { path: string }).path === '/home/me/.claude/sessions' ? [{ name: '1.json', kind: 'file', mtimeMs: NOW, size: 1 }] : [] }) as never)
   on('fs.read', () => ({ value: JSON.stringify({ sessionId: 'self', pid: 1, kind: 'interactive', status: 'busy', ...seen.entry }) }) as never)
@@ -61,8 +61,8 @@ function world(on: On): Seen {
 }
 
 const boardRuns = (seen: Seen) => seen.runs.filter(r => r.argv[0] === '/home/me/bin/board')
-const mountPane = ($: Engine) =>
-  $.ui.mount({ plugin: 'task-progress', surface: 'terminal', component: 'Pane', props: { title: 'Task progress', isFocused: true, placement: 'dock', bodyColumns: 60, scroll: { bodyRows: 50 } } as never, requestId: 'task-progress' })
+const mountPane = ($: Engine, bodyRows = 50) =>
+  $.ui.mount({ plugin: 'task-progress', surface: 'terminal', component: 'Pane', props: { title: 'Task progress', isFocused: true, placement: 'dock', bodyColumns: 60, scroll: { bodyRows } } as never, requestId: 'task-progress' })
 type Pane = Awaited<ReturnType<typeof mountPane>>
 const has = async (ui: Pane, text: RegExp) => (await ui.find({ type: 'Text', text })) !== undefined
 async function begin($: Engine, on: On) {
@@ -216,4 +216,20 @@ test('a thread that goes under watch is handed to the board', { options: OPTIONS
   await clock.settle()
   const handed = boardRuns(seen).find(r => r.argv[1] === '--watch')
   expect(JSON.parse(handed?.stdin ?? '[]')).toEqual([{ key: 'thread x', label: 'Thread', args: ['--thread', 'x'] }])
+})
+
+test('a short opening screen leaves its rows to the quota', { options: OPTIONS }, async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const seen = world(on)
+  seen.board = boardText([task('a')], { news: { since: '', items: [{ title: 'B', text: 'merged', when: '17:24' }] } })
+  seen.usage = { context: { percent: 17 } }
+  await $.session.start({ cwd: '/work', source: 'startup' } as never)
+  await clock.settle()
+  // the usage is read every 5 seconds
+  await clock.advance(5000)
+  const ui = await mountPane($, 36)
+  expect(await has(ui, /^Tin mới /)).toBe(true)
+  expect(await has(ui, /^Hạn mức /)).toBe(true)
+  expect(await has(ui, /^━+$/)).toBe(true)
+  await ui.unmount()
 })

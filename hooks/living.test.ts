@@ -3,6 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
 import { SCENE_H, SCENE_W, encode, toCells, viewOf } from './canvas'
+import { FIRE_CUTS, FIREWORK_SIZE, HOUSE_CUTS, WINDOW_CUTS } from './cuts'
 import { SEATS } from './towers'
 import { housesOf } from './village'
 
@@ -12,6 +13,7 @@ const CELL = { width: 10, height: 22 }
 const OPTIONS = { flowCommand: '~/bin/board', accounts: '~/.claude=A' }
 /** One colour, no lit steps: enough to paint on. */
 const PIXELS = encode(new Uint8Array(768 + SCENE_W * SCENE_H))
+const PICTURES = encode(new Uint8Array([...HOUSE_CUTS, ...FIRE_CUTS, ...WINDOW_CUTS].reduce((sum, c) => sum + c.width * c.height * 4, FIREWORK_SIZE ** 2)))
 const BUILT = [{ key: 'old-one', title: 'An old one', at: NOW - 1000, link: 'https://git.example/team/api/-/merge_requests/7' }]
 const TASK = {
   key: 'a', name: 'a', title: 'Title of a', issue: '', step: 3, group: 'you', since: NOW - 86_400_000, status: 'On test', isStuck: false,
@@ -61,6 +63,7 @@ function world(on: On, term = 'xterm-ghostty'): Seen {
   on('fs.read', (_$, e) => {
     const { path } = e as { path: string }
     if (path.endsWith('scene.bin')) return { value: { base64: seen.hasPixels ? PIXELS : 'AAAA' } } as never
+    if (path.endsWith('sprites.bin')) return { value: { base64: PICTURES } } as never
     const found = others.find(o => path.endsWith(`/${o.id}.json`))
     if (found === undefined) return { value: '' } as never
     if (path.includes('/sessions/')) return { value: JSON.stringify({ sessionId: found.id, pid: found.pid, kind: 'interactive', status: found.status, name: found.name, statusUpdatedAt: NOW - 60_000, startedAt: NOW - 600_000, cwd: '/work' }) } as never
@@ -158,8 +161,8 @@ test('the pointer on a tower tells of its session, a press fills the prompt box,
 
 test('a house tells of its task and a press copies the request that is no longer on the board', { options: OPTIONS }, async ($, on) => {
   const { seen, ui, point } = await begin($, on)
-  const lot = housesOf(BUILT)[0]?.lot ?? { x: 0, y: 0 }
-  const house = toCells(VIEW, lot.x, lot.y - 8)
+  const lot = housesOf(BUILT)[0]?.lot ?? { x: 0, y: 0, width: 0, height: 0 }
+  const house = toCells(VIEW, lot.x + lot.width / 2, lot.y + lot.height / 2)
   await point('move', house)
   expect(await has(ui, /^An old one/)).toBe(true)
   await point('up', house, 'left')
@@ -169,8 +172,8 @@ test('a house tells of its task and a press copies the request that is no longer
 
 test('a house without a request says so, on its card and on a press', { options: OPTIONS }, async ($, on) => {
   const { seen, ui, point } = await begin($, on, 'xterm-ghostty', { built: [{ ...BUILT[0], link: '' }] })
-  const lot = housesOf(BUILT)[0]?.lot ?? { x: 0, y: 0 }
-  const house = toCells(VIEW, lot.x, lot.y - 8)
+  const lot = housesOf(BUILT)[0]?.lot ?? { x: 0, y: 0, width: 0, height: 0 }
+  const house = toCells(VIEW, lot.x + lot.width / 2, lot.y + lot.height / 2)
   await point('move', house)
   expect(await has(ui, /^Không có link MR$/)).toBe(true)
   expect(await has(ui, /copy link MR$/)).toBe(false)
