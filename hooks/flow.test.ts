@@ -13,7 +13,7 @@ const task = (key: string, change: Partial<FlowTask> = {}): FlowTask => ({
   trail: [{ name: 'Work', state: 'done', text: 'api', when: '01/12' }, { name: 'Check', state: 'now', text: '', when: '' }, { name: 'Release', state: 'todo', text: '', when: '' }],
   notes: [], links: ['https://git.example/1'], prompt: `Next step of ${key}`, branches: [`dev-${key}`], ...change,
 })
-const board = (tasks: FlowTask[], change: Partial<Board> = {}): Board => ({ at: NOW - 60_000, problem: '', tasks, todo: 0, done: 0, newsSince: '', news: [], ...change })
+const board = (tasks: FlowTask[], change: Partial<Board> = {}): Board => ({ at: NOW - 60_000, problem: '', tasks, todo: 0, done: 0, newsSince: '', news: [], built: [], ...change })
 const textOf = (line: FlowLine): string => line.cells.map(c => c.text).join('') + (line.buttons ?? []).map(b => `[${b.label}]`).join('')
 const texts = (lines: readonly FlowLine[]): string[] => lines.map(textOf)
 
@@ -23,6 +23,12 @@ test('the script output becomes a board; anything else is no board', () => {
   expect(parsed?.tasks[0]).toEqual(task('a', { tag: 'T-1' }))
   expect([parsed?.todo, parsed?.done, parsed?.newsSince, parsed?.news.length]).toEqual([1, 2, 'since 17:00', 1])
   for (const bad of ['', '[]', '{"v":2}', '{"v":1,"at":0,"tasks":3}']) expect(parseBoard(bad)).toBeUndefined()
+})
+
+test('the tasks that reached production come along, those with an unsafe key or link do not', () => {
+  const built = [{ key: 'a', title: 'A\u001b[31m', at: 7, link: 'https://git.example/1' }, { key: '--x', title: 'X', at: 1, link: '' }, { key: 'b', at: 'soon', link: 'file:///etc' }]
+  expect(parseBoard(JSON.stringify({ v: 1, at: 5, tasks: [], built }))?.built).toEqual([{ key: 'a', title: 'A [31m', at: 7, link: 'https://git.example/1' }, { key: 'b', title: 'b', at: 0, link: '' }])
+  expect(parseBoard(JSON.stringify({ v: 1, at: 5, tasks: [] }))?.built).toEqual([])
 })
 
 test('a task with an unsafe key is left out, control characters and links that are no web address too', () => {

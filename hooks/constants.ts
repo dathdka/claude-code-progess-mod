@@ -1,3 +1,5 @@
+/** The pane's id, which its drawing and its messages carry. */
+export const PANE = 'task-progress'
 /** Tool calls without a list update after which the pane warns that it may be stale. */
 export const STALE_CALLS = 10
 /** How often the other sessions are read. */

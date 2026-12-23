@@ -4,7 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { AccountQuota, Activity, GaugeState, Item, PlanState, PlanView, Repo, Resume, SessionRow, TaskStatus, TrackedPlan } from '../types'
 import { isOk, parseProgressInput, summarize, withContext, withReminder } from './helpers'
 import { EMPTY_ACTIVITY, begin, end, touchedDirectory } from './activity'
-import { BAND_TICK_MS, DEFAULT_RESUME_MINUTES, DEFAULT_SOUND_SECONDS, GAUGE_STALE_MS, GIT_POLL_MS, LIST_TOOLS, MAX_RESUME_MINUTES, MAX_SOUND_SECONDS, MIN_RESUME_MINUTES, MIN_SOUND_SECONDS, PLAN_MS, POLL_MS, PROGRESS_TOOL, PROGRESS_TOOL_SPEC, TELL_USAGE, USAGE_MS, USAGE_PROMPT } from './constants'
+import { BAND_TICK_MS, DEFAULT_RESUME_MINUTES, DEFAULT_SOUND_SECONDS, GAUGE_STALE_MS, GIT_POLL_MS, LIST_TOOLS, MAX_RESUME_MINUTES, MAX_SOUND_SECONDS, MIN_RESUME_MINUTES, MIN_SOUND_SECONDS, PANE, PLAN_MS, POLL_MS, PROGRESS_TOOL, PROGRESS_TOOL_SPEC, TELL_USAGE, USAGE_MS, USAGE_PROMPT } from './constants'
 import { contextAlarm, freshLimitAlerts, limitName, readingsFromUsage, resetText } from './gauges'
 import { newlyWaiting, parseTell, resolveTarget } from './overview'
 import { MAX_BYTES, NO_ANNOUNCED, freshPhases, isCleanPlanPath, parsePlan, planPathOf, plansOf, shouldResetFocus, touchPlanState, withLedgerState, withParsed } from './plan'
@@ -22,8 +22,9 @@ import { autoProblem, configureAuto, detectWatches, noteForPrompt, pollWatches, 
 import type { Account } from './accounts'
 import { beginAway, configureAway, noteAnswer, noteWork, prepareReturn } from './away'
 import { renderBand } from './band'
-import { PANE, renderPane } from './pane'
-import { BOARD_MS, configureFlow, hasFlow, refreshBoard, titleForPrompt } from './flowstate'
+import { renderPane } from './pane'
+import { BOARD_MS, configureFlow, hasFlow, titleForPrompt } from './flowstate'
+import { PULSE_MS, TOUCH_KEY, configureLiving, loadScene, pulse, readBoard, touched } from './living'
 import { FOLLOW_MS } from './follow'
 import { cardLines, endsWithQuestion, firstLine, firstSentence } from './resume'
 import { EMPTY_RESUME, progressRecord } from './share'
@@ -417,6 +418,7 @@ export const register: Register = (on, options) => {
   configureAuto(options)
   configureFlow(options)
   configureAway(options)
+  configureLiving(options)
   resetWatchState()
   resetSyncState()
   customSound = typeof options.soundFile === 'string' ? options.soundFile : ''
@@ -448,11 +450,15 @@ export const register: Register = (on, options) => {
     await refreshGauges($)
     if (hasFlow()) {
       // not awaited: a read of every source takes many seconds
-      void refreshBoard($)
+      void readBoard($)
       $.clock.every(BOARD_MS, () => {
-        void refreshBoard($)
+        void readBoard($)
       })
     }
+    void loadScene($)
+    $.clock.every(PULSE_MS, () => {
+      void pulse($)
+    })
     $.clock.every(FOLLOW_MS, () => {
       void pollWatches($)
     })
@@ -708,6 +714,12 @@ export const register: Register = (on, options) => {
   }).catch((_$, e, next) => next(e))
 
   on('ui.render', { component: 'Pane', requestId: PANE }, ($, e) => renderPane($, e))
+
+  on('ui.message', async ($, e, next) => {
+    if (e.requestId === PANE && e.element === TOUCH_KEY) await touched($, e.data)
+
+    return next(e)
+  }).catch((_$, e, next) => next(e))
 
   // The pane shows the list, so its updates leave no row in the transcript; ctrl+o and a failed update still draw them.
   on('ui.render', { component: 'ToolUse' }, ($, e, next) => {

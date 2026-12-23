@@ -21,7 +21,7 @@ export function hasPictures({ term, tmux, ssh }: TerminalEnv): boolean {
   return term !== undefined && PICTURE_TERMS.includes(term) && !tmux && !ssh
 }
 
-/** The picture's size in cells, its shape kept: a terminal stretches a picture to its box. Taller than the cell-art scene only where the pane has rows to spare. Undefined when the pane is too small. */
+/** The picture's size in cells, as near its shape as whole cells come: the terminal keeps the picture's shape and centres it in them. Taller than the cell-art scene only where the pane has rows to spare. Undefined when the pane is too small. */
 export function pictureLayout(innerColumns: number, bodyRows: number, cell: CellPixels | undefined): { columns: number; rows: number } | undefined {
   const cellRatio = cell !== undefined && cell.width > 0 && cell.height > 0 ? cell.width / cell.height : DEFAULT_CELL_RATIO
   const rowsPerColumn = cellRatio / PICTURE_ASPECT

@@ -1,10 +1,11 @@
-"""Generates assets/citadel/NN.png: the painted citadel with its first NN window groups lit.
+"""Generates assets/citadel/NN.png: the painted citadel with its first NN window groups lit, and scene.bin: the same pixels for the mod to paint on.
 
     python3 tools/gen-citadel.py [--preview out.png]
 
 The source painting is tools/art/citadel.webp. Coordinates below are pixels of that file.
 """
 import os
+import struct
 import sys
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
@@ -25,6 +26,8 @@ FADE_SHARE = 0.3
 FADE_CURVE = 1.6
 # light left on the brightest stone inside a lancet, 0-255
 MULLION = 90
+# a pixel this much lighter than in the frame before belongs to the newly lit windows; less is the dither
+LIT_STEP = 4
 # lancets (x0, y0, x1, y1) per window group, in the order they light up; the gate comes last
 GROUPS = [
     [(661, 328, 664, 339), (737, 323, 741, 333), (871, 346, 875, 355), (951, 347, 955, 356)],
@@ -111,11 +114,30 @@ def quantized(images):
     return [image.quantize(palette=palette, dither=Image.Dither.FLOYDSTEINBERG) for image in images]
 
 
+def scene_bytes(painted, images):
+    """The palette (256 rgb), the dark frame's palette indexes, then per window group the pixels it changes: u32 run count, per run u32 offset and u8 length, and the runs' indexes."""
+    out = [bytes(images[0].getpalette()[:COLORS * 3]), images[0].tobytes()]
+    for before, after, image in zip(painted, painted[1:], images[1:]):
+        channels = ImageChops.difference(before, after).split()
+        changed = ImageChops.lighter(ImageChops.lighter(channels[0], channels[1]), channels[2]).point(lambda v: 255 if v > LIT_STEP else 0).tobytes()
+        pixels, runs, at = image.tobytes(), [], changed.find(b'\xff')
+        while at >= 0:
+            end = changed.find(b'\x00', at)
+            end = min(len(changed) if end < 0 else end, at + 255)
+            runs.append((at, end - at))
+            at = changed.find(b'\xff', end)
+        out += [struct.pack('<I', len(runs)), *(struct.pack('<IB', *run) for run in runs), *(pixels[a:a + n] for a, n in runs)]
+    return b''.join(out)
+
+
 def main():
-    images = quantized(frames())
+    painted = frames()
+    images = quantized(painted)
     os.makedirs(OUT, exist_ok=True)
     for n, image in enumerate(images):
         image.save(os.path.join(OUT, f'{n:02d}.png'), optimize=True)
+    with open(os.path.join(OUT, 'scene.bin'), 'wb') as file:
+        file.write(scene_bytes(painted, images))
     if '--preview' in sys.argv:
         shown = [images[n].convert('RGB') for n in (0, 8, 16)]
         sheet = Image.new('RGB', (SIZE[0], SIZE[1] * 3 + 20), CARD)

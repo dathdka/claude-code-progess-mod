@@ -5,9 +5,9 @@ import type { AccountQuota, Activity, Autonomy, Board, GaugeState, Item, Plan, P
 import { EMPTY_ACTIVITY, agentsText } from './activity'
 import { setLevel } from './auto'
 import { LEVELS, NO_AUTONOMY } from './autonomy'
-import { flowRows, levelRow, nextRows, listLines, repoLines, section, segmentLines, sessionLines } from './blocks'
+import { flowRows, lensCard, levelRow, nextRows, listLines, repoLines, section, segmentLines, sessionLines } from './blocks'
 import { noteDrawn, returnCard } from './away'
-import { DEFAULT_COLUMNS, SIDE_PADDING, STALE_CALLS } from './constants'
+import { DEFAULT_COLUMNS, PANE, SIDE_PADDING, STALE_CALLS } from './constants'
 import { flowLines, flowNote, openingLines } from './flow'
 import type { FlowLine } from './flow'
 import { hasFlow, pressAct, pressTask } from './flowstate'
@@ -24,6 +24,8 @@ import { planLines, shownFocus } from './planview'
 import { timingText } from './progress'
 import { fitQuota, otherQuotaRows, ownLimits } from './quota'
 import { visibleRepos } from './repos'
+import { pictureCard, sessionCard, taskCard, tasksNamed } from './lens'
+import { pointedAt } from './living'
 import { drawScene } from './scene'
 import { sessionGroups } from './sessiongroups'
 import type { GroupId, SessionGroup } from './sessiongroups'
@@ -49,7 +51,6 @@ const boardAtom = atom({ plugin: 'task-progress', key: 'board' } as const, null 
 const openTask = atom({ plugin: 'task-progress', key: 'openTask' } as const, '')
 const viewAtom = atom({ plugin: 'task-progress', key: 'planView' } as const, { view: 'todo', focus: null, pressedAt: 0 } as PlanView)
 
-export const PANE = 'task-progress'
 /** The list's rows below which the advice at the top, then the return card, are left out: a pane with a scene has room for the advice and these. */
 const MIN_LIST_ROWS = 4
 /** Cells between two tabs. */
@@ -209,6 +210,20 @@ async function adviceOf($: EngineInterface, now: number, freeRows: number): Prom
   return nextUp(rows, hasFlow() ? await read($, boardAtom) : null, now)
 }
 
+/** The cards of all the rows that name a session or a task, hidden until the pointer is on the row, and that of what it is on in the painting. They lie over the advice: without it there is no room for them. */
+async function lensCards($: EngineInterface, ui: Ui, open: View, rows: readonly SessionRow[], scene: Awaited<ReturnType<typeof drawScene>>, now: number, inner: number) {
+  const width = inner + 2 * SIDE_PADDING
+  const board = hasFlow() ? await read($, boardAtom) : null
+  const named = open.kind === 'flow' ? tasksNamed(board, open.lines.map(l => l.press)) : []
+  const pointed = scene.living === undefined ? undefined : pictureCard(await pointedAt($), rows, scene.living.stage.houses, now, inner)
+
+  return [
+    ...named.map(t => lensCard(ui, t.key, taskCard(t, now, inner), scene.rows, width)),
+    ...(open.id === 'flow' ? [] : rows.map(r => lensCard(ui, r.sessionId, sessionCard(r, now, inner), scene.rows, width))),
+    ...(pointed === undefined ? [] : [lensCard(ui, 'picture', pointed, scene.rows, width, true)]),
+  ]
+}
+
 /** A press on the advice: the session's message goes into the prompt box, the task opens on the board. Nothing is sent. */
 async function openAdvice($: EngineInterface, target: NextTarget, rows: readonly SessionRow[]): Promise<void> {
   if (target.kind === 'session') return fillTell($, target.row, rows)
@@ -232,7 +247,7 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
   const wantedView = (await read($, viewAtom)).view
   const open = views.find(v => v.id === wantedView) ?? (views[0] as View)
   const { done, total } = summarize(items)
-  const scene = await drawScene($, e, available, bodyRows, litWindows(done, total, WINDOWS.length))
+  const scene = await drawScene($, e, available, bodyRows, litWindows(done, total, WINDOWS.length), now)
   const freeRows = bodyRows - scene.rows - CHROME_ROWS
   const advice = await adviceOf($, now, freeRows)
   const parts = await partsOf($, ui, now, inner, advice?.target)
@@ -277,6 +292,7 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
         {section(ui, { title: 'Hạn mức', right: '', rightTone: 'muted', lines: segmentLines(ui, fitQuota(parts.quota.own, parts.quota.others, share.quota)) }, share.gap, inner)}
         {levelRow(ui, LEVELS.map(l => l.id), (await read($, autonomy)).level, inner, level => setLevel($, level))}
       </Box>
+      {advice !== undefined && (await lensCards($, ui, open, parts.rows, scene, now, inner))}
     </Box>
   )
 }

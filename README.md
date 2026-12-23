@@ -7,7 +7,7 @@ Claude Code mod: a pane that tracks the session's todo/task list with a progress
 - Claude's `TodoWrite` and `TaskCreate`/`TaskUpdate`/`TaskList` calls are picked up automatically.
 - The mod also registers its own tool, `mcp__task-progress__progress`, so the pane works in sessions without those tools. The model sends the full list `{ tasks: [{ subject, status, parent? }] }` at the start of multi-step work and again when a step starts or finishes.
 
-## The pane (v0.20.0)
+## The pane (v0.21.0)
 
 From top to bottom:
 
@@ -43,7 +43,25 @@ The scene is a pixel-art citadel (an Erdtree at sunset behind a great citadel). 
 
 In Ghostty and kitty the scene is a painting instead (v0.13.0): the same citadel in full detail, drawn by the terminal from `assets/citadel/NN.png`, where `NN` is the number of lit window groups (0 to 16, the gate last). Its foot fades into the pane's background. It keeps its 5:2 shape in the terminal's own cell size, 6 to 16 rows tall (up to 20 in a pane with rows to spare), and is centred when that makes it narrower than the pane. Inside tmux, over ssh, in other terminals and in panes too small for it, the cell-art scene above is drawn.
 
-The painting's frames are generated from `tools/art/citadel.webp` (an AI-generated image): `python3 tools/gen-citadel.py [--preview out.png]` (needs Python 3 and Pillow).
+#### What lives in the painting (v0.21.0)
+
+| In the painting | Means | The pointer on it | A press |
+|---|---|---|---|
+| A tower that burns | A session waits for you | Its name, what it waits for, how far it is | Puts `/task-progress-tell "<name>"` in the prompt box |
+| A tower whose windows flicker | A session at work | The same | The same |
+| A dark tower | A session at rest | The same | The same |
+| A house at the foot of the castle | A task that reached production this month (needs a board script) | Its title and when | Opens the task on the board, or copies its request's link, if it has one |
+| Fireworks | A task has just reached production | | A press on the sky fires them for fun |
+
+There are 8 towers; with more sessions those that wait, then those at work, get one, and a session keeps its tower while it lives. The village has 61 lots, starts anew each month and is as old as the board script's `built` list. Fireworks found while you look elsewhere wait up to an hour for you; each open session shows them once.
+
+The lights move ten times a second, and only while the window has the focus. Measured over 33 seconds, that took Claude Code from 8% to 11% of one processor core; the terminal has more to draw too, how much depends on its graphics. With reduced motion set, or the option `isMotionOn` off, they stand still and there are no fireworks. All this needs Ghostty or kitty; elsewhere the scene stays as it was.
+
+**Cards:** the pointer on a task or a session in the lists shows its details over `Nên làm tiếp`, in any terminal that reports the pointer, so no row moves. A pane too short for the advice has no cards.
+
+The mod paints the lights over parts of the picture itself: `assets/citadel/scene.bin` holds the painting's pixels (a palette, the dark frame, and what each lit window group changes).
+
+The painting's frames and `scene.bin` are generated from `tools/art/citadel.webp` (an AI-generated image): `python3 tools/gen-citadel.py [--preview out.png]` (needs Python 3 and Pillow).
 
 The cell-art scene is generated: `python3 tools/gen-world.py [--preview out.png]` rewrites `hooks/world.ts` (needs Python 3 and Pillow).
 
@@ -172,11 +190,14 @@ It prints one JSON object. Times are epoch milliseconds, `step` is 1 to 5 (0 whe
 { "v": 1, "at": 1700000000000, "problem": "",
   "counts": { "todo": 1, "done": 4 },
   "news": { "since": "since 17:00", "items": [{ "title": "Price tag", "text": "!4 merged into master", "when": "17:24" }] },
+  "built": [{ "key": "old-tag", "title": "Remove the old tag", "at": 1699900000000, "link": "https://git.example/3" }],
   "tasks": [{ "key": "price-tag", "name": "price-tag", "title": "Show the price tag", "issue": "T-1",
     "step": 3, "group": "you", "since": 1699990000000, "status": "On test, not in master", "isStuck": false,
     "trail": [{ "name": "Work", "state": "done", "text": "api", "when": "21/12" }],
     "notes": [], "links": ["https://git.example/4"], "prompt": "Check price-tag on test", "branches": ["feat/price-tag"] }] }
 ```
+
+`built` is optional: the tasks that reached production this month, each a house in the painting. A key that is new in it since the session's first read gets fireworks (more than 3 at once count as history).
 
 `problem` says which source failed. A script that fails or prints anything else leaves the last board in place with the reason beside the tabs.
 
