@@ -7,7 +7,7 @@ Claude Code mod: a pane that tracks the session's todo/task list with a progress
 - Claude's `TodoWrite` and `TaskCreate`/`TaskUpdate`/`TaskList` calls are picked up automatically.
 - The mod also registers its own tool, `mcp__task-progress__progress`, so the pane works in sessions without those tools. The model sends the full list `{ tasks: [{ subject, status, parent? }] }` at the start of multi-step work and again when a step starts or finishes.
 
-## The pane (v0.22.0)
+## The pane (v0.23.0)
 
 From top to bottom:
 
@@ -154,7 +154,7 @@ The last row of the pane says how far the session goes without asking you. Click
 With `watchPattern` and `watchCommand` set, the pane watches what a session opened and wakes that session when it changes, so you do not have to type "merged". Both are empty by default, and then nothing is watched.
 
 1. A shell command that matches `watchPattern` succeeds. The mod runs `watchCommand --detect` with `{ "command", "output" }` on standard input. The script prints a JSON array: `[{ "key": "mr g/r:4", "label": "MR !4 r", "args": ["--mr", "g/r:4"] }]`.
-2. Every 2 minutes the mod runs `watchCommand <args> --once`. Exit 3 means nothing yet. Exit 0 comes with one JSON line per event: `{"event": "mr_merged", "target": "test"}`, `mr_closed`, `{"event": "thread_reply", "count": 2}` or `{"event": "http_status", "status": 200}`. Any other exit is a failure, with an optional `{"event": "error", "detail": "…"}`.
+2. Every 2 minutes the mod runs `watchCommand <args> --once`. Exit 3 means nothing yet. Exit 0 comes with one JSON line per event: `{"event": "mr_merged", "target": "test", "built": true}` (`built` is optional: `false` when the image is still missing, `null` when nobody can tell), `mr_closed`, `{"event": "thread_reply", "count": 2}` or `{"event": "http_status", "status": 200}`. Any other exit is a failure, with an optional `{"event": "error", "detail": "…"}`.
 3. An event ends the watch and starts a turn that says what changed (when the prompt cannot enter, the next look tries again). It is news, not an approval, and never quotes what a colleague wrote.
 
 A watch stops after 8 hours or 5 failures in a row; the pane then shows why. Watches end with the session.
@@ -169,7 +169,7 @@ A watch stops after 8 hours or 5 failures in a row; the pane then shows why. Wat
 
 ## Task board (v0.19.0)
 
-With `flowCommand` set, the pane has a tab `Luồng`: one row per task over all sessions and repositories, under whose turn it is (`Cần bạn`, `Chờ người khác`, `Đang làm`). Tasks whose code has landed fold into one row, `Đã vào master`, that a press unfolds. Each row has five dashes, one per step from work to production, with the current one lit. Empty by default, and then the pane has no such tab. The board scrolls with the wheel, and a task opens where it stands.
+With `flowCommand` set, the pane has a tab `Luồng`: one row per task over all sessions and repositories, under whose turn it is (`Cần bạn`, `Chờ người khác`, `Đang làm`). Tasks whose code has landed fold into one row, `Đã vào master`, that a press unfolds. Each row has one dash per step in its `trail` (up to 8), with the current one lit; without a `trail`, five dashes lit up to `step`. Empty by default, and then the pane has no such tab. The board scrolls with the wheel, and a task opens where it stands.
 
 - **A press on a task** opens its steps, what looks off, and three buttons. `Điền bước kế` puts the next step in the prompt box and never sends it; a draft of yours stays. `Copy link MR` copies the request links. `Đã xong` marks the task done in the script's own state; `Hoàn tác` takes it back.
 - **Opening screen:** a session without tasks shows `Tin mới` (what changed since the last working day) and `Đang kẹt` (tasks that do not move) in the tab `Việc`. They give way to the session's first task.
@@ -184,7 +184,7 @@ The mod only draws; the script decides what a task and a step are. It is called 
 | `flowCommand --done KEY`, `--undo KEY` | Mark a task done or take that back, then print the board |
 | `flowCommand --watch` | Standard input has the `[{ "key", "label", "args" }]` a watch just started with; print the board |
 
-It prints one JSON object. Times are epoch milliseconds, `step` is 1 to 5 (0 when unknown), `group` is `you`, `other`, `work`, `done` or `landed`, and a step's `state` is `done`, `now`, `todo` or `skipped`:
+It prints one JSON object. Times are epoch milliseconds, `step` is 1 to 5 (0 when unknown or not begun), `group` is `you`, `other`, `work`, `done` or `landed`, and a step's `state` is `done`, `now`, `todo` or `skipped`:
 
 ```json
 { "v": 1, "at": 1700000000000, "problem": "",
@@ -196,6 +196,8 @@ It prints one JSON object. Times are epoch milliseconds, `step` is 1 to 5 (0 whe
     "trail": [{ "name": "Work", "state": "done", "text": "api", "when": "21/12" }],
     "notes": [], "links": ["https://git.example/4"], "prompt": "Check price-tag on test", "branches": ["feat/price-tag"] }] }
 ```
+
+The script may know more than the code hosts do: a task that has no branch yet, one that waits for your approval, or a merge whose image is not built. It then says so in `group`, `status` and `trail`; the mod draws whatever steps it is given.
 
 `built` is optional: the tasks that reached production this month, each a house in the painting. A key that is new in it since the session's first read gets fireworks (more than 3 at once count as history).
 

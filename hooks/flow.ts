@@ -22,6 +22,7 @@ const GROUPS: ReadonlyArray<{ id: FlowGroup; title: string }> = [
 /** What the row of the landed tasks is pressed as; no task has such a key. */
 export const LANDED = '@landed'
 const STEP_COUNT = 5
+const MAX_STEPS = 8
 const STEP_CELL = '━━'
 const INDENT = '  '
 /** The column of what is known of a step, in an open task. */
@@ -63,7 +64,7 @@ function parseTask(value: unknown): FlowTask[] {
     since: count(value.since),
     status: plain(value.status),
     isStuck: value.isStuck === true,
-    trail: listOf(value.trail).flatMap(parseStep),
+    trail: listOf(value.trail).slice(0, MAX_STEPS).flatMap(parseStep),
     notes: texts(value.notes),
     links: listOf(value.links).filter((l): l is string => typeof l === 'string' && WEB_LINK.test(l)),
     prompt: plain(value.prompt, MAX_PROMPT),
@@ -126,10 +127,17 @@ function spread(left: Segment, right: Segment, width: number): Segment[] {
   return [{ ...left, text: `${truncate(left.text, room).padEnd(room)}${' '.repeat(GAP)}` }, right]
 }
 
-/** The five steps as dashes, the one the task is at lit, and what it waits for. */
+/** Where each step of a task stands; a script that lists no steps tells only how many of five are behind it. */
+function stepStates(task: FlowTask): Array<FlowStep['state']> {
+  if (task.trail.length > 0) return task.trail.map(s => s.state)
+
+  return Array.from({ length: STEP_COUNT }, (_, i) => (i + 1 === task.step ? 'now' : i + 1 < task.step ? 'done' : 'todo'))
+}
+
+/** The steps as dashes, the one the task is at lit, and what it waits for. */
 function trackLine(task: FlowTask, tone: Tone, width: number): Segment[] {
   if (width < MIN_TRACK_WIDTH) return [{ text: truncate(`${INDENT}${task.status}`, width), tone: 'muted' }]
-  const steps = Array.from({ length: STEP_COUNT }, (_, i): Segment => ({ text: i === 0 ? STEP_CELL : ` ${STEP_CELL}`, tone: i + 1 === task.step ? tone : i + 1 < task.step ? 'muted' : 'track' }))
+  const steps = stepStates(task).map((state, i): Segment => ({ text: i === 0 ? STEP_CELL : ` ${STEP_CELL}`, tone: state === 'now' ? tone : state === 'done' ? 'muted' : 'track' }))
   const taken = steps.reduce((sum, s) => sum + s.text.length, GAP)
 
   return [...steps, { text: `${' '.repeat(GAP)}${truncate(task.status, width - taken)}`, tone: 'muted' }]
