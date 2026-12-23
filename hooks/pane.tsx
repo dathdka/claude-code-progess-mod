@@ -15,7 +15,7 @@ import { watchRows } from './follow'
 import { quotaRows } from './gauges'
 import { summarize } from './helpers'
 import { BOARD_ROWS_KEPT, CHROME_ROWS, DEFAULT_BODY_ROWS, MAX_SCENE_COLUMNS, litWindows, shareRows } from './layout'
-import type { RowShares } from './layout'
+import type { PartRows, RowShares } from './layout'
 import { NEXT_ROWS, nextLines, nextUp } from './next'
 import type { NextTarget, NextUp } from './next'
 import { currentPhase, mergePlans, phaseDoneCount } from './plan'
@@ -231,6 +231,14 @@ async function openAdvice($: EngineInterface, target: NextTarget, rows: readonly
   await pressTask($, target.key, false, PANE)
 }
 
+/** The rows of each part. The board scrolls, so what stands around it must not depend on how many rows it has: opening a task would move it. The opening screen opens nothing in place and keeps no more rows than it has. */
+function shareFor(open: View, room: number, wanted: PartRows): RowShares {
+  if (open.kind === 'list') return shareRows(room, { ...wanted, tasks: open.draw(Number.MAX_SAFE_INTEGER).length })
+  const kept = open.id === 'flow' ? BOARD_ROWS_KEPT : Math.min(BOARD_ROWS_KEPT, open.lines.length)
+
+  return shareRows(room, { ...wanted, tasks: kept }, kept)
+}
+
 /** The pane's drawing: the scene, what to do next, the tabs over a thin bar, the return card, the open view's list, the other sessions in groups, what is under watch, the repositories, the quota and the automation level. */
 export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
   const ui = $.ui.resolve(e)
@@ -258,8 +266,7 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
   // the board has every session's task on it: the sessions beside it would only take its rows
   const wanted = open.id === 'flow' ? { ...parts.wanted, waiting: 0, busy: 0, finished: 0 } : parts.wanted
   const room = freeRows - adviceRows - cardRows
-  // the board scrolls, so what stands around it must not depend on how many rows it has: opening a task would move it
-  const share = open.kind === 'flow' ? shareRows(room, { ...wanted, tasks: BOARD_ROWS_KEPT }, BOARD_ROWS_KEPT) : shareRows(room, { ...wanted, tasks: open.draw(Number.MAX_SAFE_INTEGER).length })
+  const share = shareFor(open, room, wanted)
   const { filled, rest } = barParts(open.total === 0 ? 0 : (open.done / open.total) * 100, inner)
 
   return (

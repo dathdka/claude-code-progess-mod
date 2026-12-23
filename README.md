@@ -7,7 +7,7 @@ Claude Code mod: a pane that tracks the session's todo/task list with a progress
 - Claude's `TodoWrite` and `TaskCreate`/`TaskUpdate`/`TaskList` calls are picked up automatically.
 - The mod also registers its own tool, `mcp__task-progress__progress`, so the pane works in sessions without those tools. The model sends the full list `{ tasks: [{ subject, status, parent? }] }` at the start of multi-step work and again when a step starts or finishes.
 
-## The pane (v0.21.0)
+## The pane (v0.22.0)
 
 From top to bottom:
 
@@ -35,33 +35,33 @@ One colour, the lamp yellow of the painting's windows, marks progress, the runni
 
 The tabs keep their row whichever view is open and whatever the other sessions do.
 
-A short pane closes blank rows first, then drops the finished sessions, the quota (its bars first, the own figures last), the repositories, the watches, the busy sessions, and the ones that wait for you last. The task list keeps up to six rows until all of those are gone, the board and the opening screen up to 14.
+A short pane closes blank rows first, then drops the finished sessions, the quota (the bars move behind the figures first, the own figures go last), the repositories, the watches, the busy sessions, and the ones that wait for you last. The task list keeps up to six rows until all of those are gone, the opening screen the rows it has, up to 14, and the board 14.
 
 ### Scene
 
 The scene is a pixel-art citadel (an Erdtree at sunset behind a great citadel). The citadel has 16 windows, all dark at rest; they light up as tasks finish and all glow when the list is done. The scene is 96 columns x 16 rows, cropped around the centre in narrower panes and from the top in shorter ones; a pane that is too small shows the text layout alone.
 
-In Ghostty and kitty the scene is a painting instead (v0.13.0): the same citadel in full detail, drawn by the terminal from `assets/citadel/NN.png`, where `NN` is the number of lit window groups (0 to 16, the gate last). Its foot fades into the pane's background. It keeps its 5:2 shape in the terminal's own cell size, 6 to 16 rows tall (up to 20 in a pane with rows to spare), and is centred when that makes it narrower than the pane. Inside tmux, over ssh, in other terminals and in panes too small for it, the cell-art scene above is drawn.
+In Ghostty and kitty the scene is a painting instead (v0.13.0, by night since v0.22.0): the same citadel in full detail, drawn by the terminal from `assets/citadel/NN.png`, where `NN` is the number of lit window groups (0 to 16, the great tower last). Its foot fades into the pane's background. It keeps its 5:2 shape in the terminal's own cell size, 6 to 16 rows tall (up to 20 in a pane with rows to spare), and is centred when that makes it narrower than the pane. Inside tmux, over ssh, in other terminals and in panes too small for it, the cell-art scene above is drawn.
 
-#### What lives in the painting (v0.21.0)
+#### What lives in the painting (v0.21.0, painted since v0.22.0)
 
 | In the painting | Means | The pointer on it | A press |
 |---|---|---|---|
-| A tower that burns | A session waits for you | Its name, what it waits for, how far it is | Puts `/task-progress-tell "<name>"` in the prompt box |
+| A fire on a tower | A session waits for you | Its name, what it waits for, how far it is | Puts `/task-progress-tell "<name>"` in the prompt box |
 | A tower whose windows flicker | A session at work | The same | The same |
 | A dark tower | A session at rest | The same | The same |
-| A house at the foot of the castle | A task that reached production this month (needs a board script) | Its title and when | Opens the task on the board, or copies its request's link, if it has one |
+| A house below the castle | A task that reached production this month (needs a board script) | Its title and when, and the other tasks under its roof | Opens the task on the board, or copies its request's link, if it has one |
 | Fireworks | A task has just reached production | | A press on the sky fires them for fun |
 
-There are 8 towers; with more sessions those that wait, then those at work, get one, and a session keeps its tower while it lives. The village has 61 lots, starts anew each month and is as old as the board script's `built` list. Fireworks found while you look elsewhere wait up to an hour for you; each open session shows them once.
+There are 9 towers; with more sessions those that wait, then those at work, get one, and a session keeps its tower while it lives. The village has 36 houses; once all stand, later tasks move in with the first ones. It starts anew each month and is as old as the board script's `built` list. Fireworks found while you look elsewhere wait up to an hour for you; each open session shows them once.
 
 The lights move ten times a second, and only while the window has the focus. Measured over 33 seconds, that took Claude Code from 8% to 11% of one processor core; the terminal has more to draw too, how much depends on its graphics. With reduced motion set, or the option `isMotionOn` off, they stand still and there are no fireworks. All this needs Ghostty or kitty; elsewhere the scene stays as it was.
 
 **Cards:** the pointer on a task or a session in the lists shows its details over `Nên làm tiếp`, in any terminal that reports the pointer, so no row moves. A pane too short for the advice has no cards.
 
-The mod paints the lights over parts of the picture itself: `assets/citadel/scene.bin` holds the painting's pixels (a palette, the dark frame, and what each lit window group changes).
+The mod lays all of it over the picture itself: `assets/citadel/scene.bin` holds the painting's pixels (a palette, the dark frame, and what each lit window group changes), `sprites.bin` the houses, fires, tower windows and the firework, cut from paintings, and `hooks/cuts.ts` where each lies.
 
-The painting's frames and `scene.bin` are generated from `tools/art/citadel.webp` (an AI-generated image): `python3 tools/gen-citadel.py [--preview out.png]` (needs Python 3 and Pillow).
+All of these are generated from the AI-generated images in `tools/art`: the castle at night, the same castle at sunset, and the sunset once more with a village, with lit windows and with fires, so that what differs is what was added. `python3 tools/gen-citadel.py [--preview out.png]` (needs Python 3 and Pillow).
 
 The cell-art scene is generated: `python3 tools/gen-world.py [--preview out.png]` rewrites `hooks/world.ts` (needs Python 3 and Pillow).
 
@@ -223,7 +223,7 @@ Context      42%  A 5 giờ      18%  A 7 ngày       84%
 B 5 giờ 63%  7 ngày 40%                      12m trước
 ```
 
-- **Gauges:** context fill and the 5-hour and 7-day quota windows, read from the session usage every 5 seconds. A figure at 80% or more turns red; a quota window that high also shows when it resets. A window with no reading is left out, and a narrow pane drops the 7-day window first, then the 5-hour one; if reads keep failing the context goes after 30 seconds.
+- **Gauges:** context fill and the 5-hour and 7-day quota windows, read from the session usage every 5 seconds. Each has a bar: under its figure, or behind it in a pane too short for the row. A figure at 80% or more turns red; a quota window that high also shows when it resets. A window with no reading is left out, and a narrow pane drops the 7-day window first, then the 5-hour one; if reads keep failing the context goes after 30 seconds.
 - **Other accounts (v0.17.0):** one line per other directory in `accounts`, with how old its figures are. Each session writes its account's windows to `task-progress/account.quota` in its own configuration directory when a response reports them, so an account shows after its first session with this version, and stays when it has none open. A window that has reset since reads `đã reset`; figures older than 7 days are not shown. The own windows are the latest any session of the account wrote.
 - **Repositories:** one line per repository the session or a subagent has edited with `Edit`, `Write`, `NotebookEdit` or `MultiEdit` (shell commands do not count): the repository's name, its branch, `N đổi` changed files (tracked changes and untracked files), `sạch` when clean, `↑a`/`↓b` against its upstream. Up to 3 repositories show; from 4 on, 2 show and `và N repo khác` counts the rest. Status is read every 10 seconds with `git --no-optional-locks status`, so it never takes the lock your own git commands need; at most 6 repositories are tracked.
 - **Toasts:** `ctx 82% · consider /compact` once per crossing of 80% (re-armed below 70%), and `5h limit 91% · resets in 40m` once per window at 90%. Option `isContextWarningOn` (default on) turns both off.

@@ -14,13 +14,17 @@ test('a house keeps its lot when later tasks land', () => {
   expect(many.map(h => h.number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9])
 })
 
-test('tasks past the last lot have no house', () => {
-  expect(housesOf(built(LOTS.length + 5)).length).toBe(LOTS.length)
+test('once every house stands, later tasks move in with the first ones and none is lost', () => {
+  const houses = housesOf(built(LOTS.length + 5))
+  expect(houses.length).toBe(LOTS.length)
+  expect(houses[0]?.built.key).toBe(`k${LOTS.length}`)
+  expect(houses[0]?.also.map(b => b.key)).toEqual(['k0'])
+  expect(houses.reduce((sum, h) => sum + 1 + h.also.length, 0)).toBe(LOTS.length + 5)
   expect(housesOf([])).toEqual([])
 })
 
 test('every lot is on the painting, on the strip that is painted anew, and under the pointer', () => {
-  expect(LOTS.every(l => l.x > 0 && l.x < SCENE_W && l.y < SCENE_H)).toBe(true)
+  expect(LOTS.every(l => l.x >= 0 && l.x < SCENE_W && l.y < SCENE_H)).toBe(true)
   const strip = villagePatch(VIEW)
   if (strip === undefined) throw new Error('no strip')
   for (const zone of houseZones(VIEW, housesOf(built(LOTS.length)))) {

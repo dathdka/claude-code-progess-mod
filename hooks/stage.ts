@@ -2,11 +2,14 @@ import { encode, litPixels, paintPatch, patchSize } from './canvas'
 import type { Patch, Scene, View } from './canvas'
 import { burstPatch, paintBurst } from './fireworks'
 import type { Burst } from './fireworks'
+import type { Sprites } from './sprites'
 import { FLICKER_FRAMES, lightPatch, paintLight, towerZones } from './towers'
 import type { Tower, Zone } from './towers'
 import { houseZones, paintHouses, villagePatch } from './village'
 import type { House } from './village'
 
+/** The painting's pixels and the pictures laid over them. */
+export type Art = { scene: Scene; sprites: Sprites }
 /** All that stands in the painting at one time. */
 export type Stage = { view: View; lit: number; towers: readonly Tower[]; houses: readonly House[] }
 /** A part of the painting that is drawn over it as a picture of its own, and what makes it another picture. */
@@ -64,7 +67,7 @@ function keepFor(stage: Stage): void {
 }
 
 /** The painting under a patch with the houses on it: what the lights are painted over. */
-function groundOf(scene: Scene, stage: Stage, patch: Patch): Uint8Array {
+function groundOf({ scene, sprites }: Art, stage: Stage, patch: Patch): Uint8Array {
   const name = patchName(patch)
   const kept = grounds.get(name)
   if (kept !== undefined) return kept
@@ -73,14 +76,14 @@ function groundOf(scene: Scene, stage: Stage, patch: Patch): Uint8Array {
     litFor = stage.lit
   }
   const ground = paintPatch(scene, pixels, stage.view, patch)
-  paintHouses(stage.view, patch, stage.houses, ground)
+  paintHouses(stage.view, patch, stage.houses, sprites, ground)
   grounds.set(name, ground)
 
   return ground
 }
 
 /** A tile's picture at `now`: every tile shows all that reaches into it, so tiles that overlap agree. `showMs` is how long the fireworks run. */
-export function paintTile(scene: Scene, stage: Stage, tile: Tile, now: number, bursts: readonly Burst[], showMs: number): Rgba {
+export function paintTile(art: Art, stage: Stage, tile: Tile, now: number, bursts: readonly Burst[], showMs: number): Rgba {
   keepFor(stage)
   const { view, towers } = stage
   const size = patchSize(view, tile.patch)
@@ -89,9 +92,9 @@ export function paintTile(scene: Scene, stage: Stage, tile: Tile, now: number, b
   const isBurst = tile.kind === 'burst'
   const kept = isBurst ? undefined : frames.get(name)
   if (kept !== undefined) return { rgba: kept, ...size }
-  const out = groundOf(scene, stage, tile.patch).slice()
-  for (const tower of towers) paintLight(view, tile.patch, tower, frame, out)
-  if (isBurst) for (const burst of bursts) paintBurst(view, tile.patch, burst, showMs - burst.delay, out)
+  const out = groundOf(art, stage, tile.patch).slice()
+  for (const tower of towers) paintLight(view, tile.patch, tower, frame, art.sprites, out)
+  if (isBurst) for (const burst of bursts) paintBurst(view, tile.patch, burst, showMs - burst.delay, art.sprites.firework, out)
   const rgba = encode(out)
   if (!isBurst) frames.set(name, rgba)
 

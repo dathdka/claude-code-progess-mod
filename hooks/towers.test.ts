@@ -2,10 +2,14 @@ import { expect, test } from 'claude-code/testing'
 
 import type { SessionRow } from '../types'
 import { SCENE_H, SCENE_W, viewOf } from './canvas'
+import { FIRE_CUTS, FIREWORK_SIZE, HOUSE_CUTS, WINDOW_CUTS } from './cuts'
+import { parseSprites } from './sprites'
 import { FLICKER_FRAMES, SEATS, lightPatch, paintLight, seatSessions, towerZones } from './towers'
 
 const row = (sessionId: string, state: SessionRow['state'], startedAt = 1): SessionRow => ({ sessionId, name: sessionId, status: '', state, statusSince: 0, startedAt, hasProgress: true, done: 0, total: 0, current: '', account: '', waitKind: '', waitSince: 0, waitFor: '' })
 const VIEW = viewOf(58, 11, { width: 10, height: 22 })
+/** Pictures with an edge in them, so that a flame that moves can be told from one that does not. */
+const SPRITES = parseSprites(new Uint8Array([...HOUSE_CUTS, ...FIRE_CUTS, ...WINDOW_CUTS].reduce((sum, c) => sum + c.width * c.height * 4, FIREWORK_SIZE ** 2)).map((_, i) => (i % 7) * 30))
 
 test('a session keeps its tower while others come and go', () => {
   const first = seatSessions([row('a', 'busy', 1), row('b', 'busy', 2), row('c', 'other', 3)], [])
@@ -36,13 +40,14 @@ test('only a waiting session burns: a resting one paints nothing and its tower s
 })
 
 test('a flicker ends where it began and moves in between', () => {
-  for (const light of ['beacon', 'windows'] as const) {
-    const tower = { sessionId: 'a', seat: 1, light }
+  if (SPRITES === undefined) throw new Error('no pictures')
+  for (const [seat, light] of [[0, 'beacon'], [4, 'beacon'], [0, 'windows']] as const) {
+    const tower = { sessionId: 'a', seat, light }
     const patch = lightPatch(VIEW, tower)
     if (patch === undefined) throw new Error('no patch')
     const paint = (frame: number) => {
       const out = new Uint8Array(patch.columns * 10 * patch.rows * 22 * 4).fill(90)
-      paintLight(VIEW, patch, tower, frame, out)
+      paintLight(VIEW, patch, tower, frame, SPRITES, out)
 
       return out.join()
     }

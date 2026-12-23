@@ -13,12 +13,15 @@ export const COLORS = {
   warn: '#f2806f',
 } as const
 
+/** What lies behind a figure that has no row for its bar: the bar's filled part, that of a hot one, and the rest. */
+export const FILLS = { full: '#3f4d66', hot: '#653632', rest: '#232c3a' } as const
+
 export type Tone = 'text' | 'muted' | 'dim' | 'lamp' | 'warn'
 /** A row of the pane in one colour. `phase` is the index of the plan phase the row names. */
 export type PaneLine = { text: string; tone: Tone; isBold: boolean; phase?: number }
 
 /** A piece of a row in its own colour. */
-export type Segment = { text: string; tone: Tone | 'track'; isBold?: boolean }
+export type Segment = { text: string; tone: Tone | 'track'; isBold?: boolean; fill?: keyof typeof FILLS }
 
 const BAR_CELL = '━'
 const RULE_CELL = '─'

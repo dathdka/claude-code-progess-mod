@@ -3,7 +3,6 @@ import type { EngineInterface } from 'claude-code'
 
 import type { Board, SessionRow, Show } from '../types'
 import { decode, parseScene, viewOf } from './canvas'
-import type { Scene } from './canvas'
 import { PANE } from './constants'
 import { showEnds, showOf } from './fireworks'
 import type { Burst } from './fireworks'
@@ -11,7 +10,8 @@ import { pressTask, refreshBoard } from './flowstate'
 import { hasPictures } from './picture'
 import type { CellPixels } from './picture'
 import { FRAME_MS, paintTile, resetStage, tilesOf, zoneAt } from './stage'
-import type { Rgba, Stage, Tile } from './stage'
+import { parseSprites } from './sprites'
+import type { Art, Rgba, Stage, Tile } from './stage'
 import { fillTell } from './tell'
 import type { Touch } from './touch'
 import { seatSessions, towerId } from './towers'
@@ -23,6 +23,7 @@ import { logOnce } from './watch'
 export const PULSE_MS = 1000
 export const TOUCH_KEY = 'touch'
 const SCENE_FILE = 'assets/citadel/scene.bin'
+const SPRITES_FILE = 'assets/citadel/sprites.bin'
 /** Frames in a row that reached no picture before the animation rests: a pane just drawn has its pictures a moment later. */
 const MAX_MISSES = 10
 /** Fireworks wait for the user to look at the window, but not longer than this. */
@@ -40,7 +41,7 @@ let isMotionOn = true
 /** The computer asks for less motion: lights stand still and there are no fireworks. */
 let isStill = false
 let isRunning = false
-let scene: Scene | undefined
+let art: Art | undefined
 let stage: Stage | undefined
 let towers: Tower[] = []
 /** The tasks that had reached production at the last read; undefined before the first. */
@@ -59,7 +60,7 @@ export function configureLiving(options: Readonly<Record<string, unknown>>): voi
   isMotionOn = options.isMotionOn !== false
   isStill = false
   isRunning = false
-  scene = undefined
+  art = undefined
   stage = undefined
   towers = []
   knownBuilt = undefined
@@ -78,9 +79,11 @@ export async function showsPictures($: EngineInterface): Promise<boolean> {
 export async function loadScene($: EngineInterface): Promise<void> {
   try {
     if (!(await showsPictures($))) return
-    const { base64 } = await $.fs.read(`${$.plugin.root}/${SCENE_FILE}`, { as: 'bytes' })
-    scene = parseScene(decode(base64))
-    if (scene === undefined) await logOnce($, 'the painting has no pixels to paint on', new Error(SCENE_FILE))
+    const [painting, cuts] = await Promise.all([SCENE_FILE, SPRITES_FILE].map(file => $.fs.read(`${$.plugin.root}/${file}`, { as: 'bytes' })))
+    const scene = parseScene(decode(painting?.base64 ?? ''))
+    const sprites = parseSprites(decode(cuts?.base64 ?? ''))
+    art = scene === undefined || sprites === undefined ? undefined : { scene, sprites }
+    if (art === undefined) await logOnce($, 'the painting has no pixels to paint on', new Error(SCENE_FILE))
     else $.ui.invalidate('ui.render')
   } catch (error) {
     await logOnce($, 'could not read the painting', error)
@@ -91,8 +94,8 @@ const burstsOf = (show: Show | null): Burst[] => (show === null ? [] : showOf(sh
 
 /** Sets the stage for a picture of this size and paints its tiles as they are at `now`; undefined until the pixels are read. */
 export async function setStage($: EngineInterface, size: { columns: number; rows: number }, cell: CellPixels, lit: number, now: number): Promise<Living | undefined> {
-  if (scene === undefined) return undefined
-  const painting = scene
+  if (art === undefined) return undefined
+  const painting = art
   towers = seatSessions(await read($, sessions), towers)
   const show = await read($, showAtom)
   const bursts = burstsOf(show)
@@ -104,14 +107,14 @@ export async function setStage($: EngineInterface, size: { columns: number; rows
 
 /** One frame of all that moves; false when nothing moves, or none of it is on the screen. */
 async function drawFrame($: EngineInterface): Promise<boolean> {
-  if (scene === undefined || stage === undefined) return false
+  if (art === undefined || stage === undefined) return false
   const now = await $.clock.now()
   const show = await read($, showAtom)
   const bursts = burstsOf(show)
   const moving = tilesOf(stage, bursts).filter(t => t.kind !== 'village')
   let isSeen = false
   for (const tile of moving) {
-    const source = paintTile(scene, stage, tile, now, bursts, now - (show?.at ?? now))
+    const source = paintTile(art, stage, tile, now, bursts, now - (show?.at ?? now))
     const drawn = await $.ui.blit({ requestId: PANE, key: tile.key, source })
     isSeen ||= !('deny' in drawn && drawn.deny !== undefined)
   }
@@ -147,7 +150,7 @@ async function animate($: EngineInterface): Promise<void> {
 }
 
 async function beginShow($: EngineInterface): Promise<void> {
-  if (!isMotionOn || isStill || scene === undefined) return
+  if (!isMotionOn || isStill || art === undefined) return
   const now = await $.clock.now()
   // the pictures of the sky are drawn with the first redraw: the rockets start after it
   await update($, showAtom, last => last ?? { at: now + SETTLE_MS, seed: Math.floor(now / 1000) % 1000 })

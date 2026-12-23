@@ -52,17 +52,35 @@ export function otherQuotaRows(quotas: readonly AccountQuota[], now: number, wid
     })
 }
 
-/** The quota rows a short pane keeps: the bars go first, then the reset times, then the other accounts, the own figures last. */
+/** The figures with their bars behind them, for a pane without a row for the bars. */
+export function barsBehind(figures: readonly Segment[], bars: readonly Segment[]): Segment[] {
+  const cells = bars.flatMap(({ text, tone }) => [...text].map(c => (c === ' ' ? undefined : tone === 'track' ? ('rest' as const) : tone === 'warn' ? ('hot' as const) : ('full' as const))))
+  let at = 0
+
+  return figures.flatMap(({ text, tone }) => {
+    const pieces: Segment[] = []
+    for (const char of text) {
+      const fill = cells[at]
+      at += 1
+      const last = pieces.at(-1)
+      if (last !== undefined && last.fill === fill) pieces[pieces.length - 1] = { ...last, text: last.text + char }
+      // a name on the filled part is as light as the figure, or it could not be read
+      else pieces.push({ text: char, tone: fill === 'full' || fill === 'hot' ? (tone === 'muted' ? 'text' : tone) : tone, ...(fill === undefined ? {} : { fill }) })
+    }
+
+    return pieces
+  })
+}
+
+/** The quota rows a short pane keeps: the bars move behind the figures first, then the reset times go, then the other accounts, the own figures last. */
 export function fitQuota(own: readonly Segment[][], others: readonly Segment[][], rows: number): Segment[][] {
-  const [figures, bars, resets] = own
-  const first = figures === undefined ? [] : [figures]
-  const reset = resets === undefined ? [] : [resets]
   const all = [...own, ...others]
   if (rows >= all.length) return all
-  const barless = [...first, ...reset, ...others]
-  if (bars !== undefined && rows >= barless.length) return barless
+  const [figures, bars, resets] = own
+  const first = figures === undefined ? [] : [bars === undefined ? figures : barsBehind(figures, bars)]
+  const withResets = [...first, ...(resets === undefined ? [] : [resets]), ...others]
 
-  return [...first, ...others].slice(0, Math.max(0, rows))
+  return rows >= withResets.length ? withResets : [...first, ...others].slice(0, Math.max(0, rows))
 }
 
 /** The windows to draw for the session's own account: what any of its sessions reported last, else this session's own reading. */

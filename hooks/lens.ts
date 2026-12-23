@@ -86,15 +86,15 @@ export function sessionCard(row: SessionRow, now: number, width: number, hint = 
   ])
 }
 
-/** A house: the task it was built for. */
-export function houseCard({ built, number }: House, now: number, width: number): Card {
+/** A house: the newest task it stands for, and the others under its roof. */
+export function houseCard({ built, also, number }: House, now: number, width: number): Card {
   const age = ago(built.at, now)
 
   return filled([
     head(built.title, { text: `Nhà số ${number}`, tone: 'lamp' }, width),
     line(age === '' ? 'Đã lên master tháng này' : `Lên master ${age} trước`, 'text', width),
     line(built.link === '' ? 'Không có link MR' : requestsText([built.link]), 'muted', width),
-    line('', 'dim', width),
+    line(also.length === 0 ? '' : `Cùng nhà: ${also.map(b => b.title).join(', ')}`, 'dim', width),
     line(built.link === '' ? '' : 'Bấm để mở việc, hoặc copy link MR', 'muted', width),
   ])
 }
