@@ -43,16 +43,18 @@ test('the tasks stand under whose turn it is, each with its steps and what it wa
   const rows = texts(flowLines(board([task('a'), task('b', { group: 'other', step: 2, status: 'Waits for a merge' })], { todo: 1, done: 4 }), '', NOW, WIDTH))
   expect(rows[0]).toMatch(/^Cần bạn ─+ 1$/)
   expect(rows[1]).toMatch(/^Title of a +1 ngày$/)
-  expect(rows[2]).toBe('━━ ━━ ━━ ━━ ━━  On test, not in master')
+  expect(rows[2]).toBe('━━ ━━ ━━  On test, not in master')
   expect(rows.some(r => /^Chờ người khác ─+ 1$/.test(r))).toBe(true)
   expect(rows[rows.length - 1]).toMatch(/^Chưa bắt đầu 1 +Xong 14 ngày qua 4$/)
   expect(Math.max(...rows.map(r => r.length))).toBeLessThanOrEqual(WIDTH)
 })
 
 test('the step the task is at is the one lit piece of its track', () => {
-  const line = flowLines(board([task('a', { step: 3 })]), '', NOW, WIDTH)[2]
-  const tones = line?.cells.filter(c => c.text.trim() === '━━').map(c => c.tone)
-  expect(tones).toEqual(['muted', 'muted', 'lamp', 'track', 'track'])
+  const tones = (change: Partial<FlowTask>) => flowLines(board([task('a', change)]), '', NOW, WIDTH)[2]?.cells.filter(c => c.text.trim() === '━━').map(c => c.tone)
+  const step = (state: 'done' | 'now' | 'todo' | 'skipped') => ({ name: state, state, text: '', when: '' })
+  expect(tones({ trail: [step('skipped'), step('done'), step('done'), step('now'), step('todo'), step('todo')] })).toEqual(['track', 'muted', 'muted', 'lamp', 'track', 'track'])
+  // a script that lists no steps still tells how far the task is
+  expect(tones({ step: 3, trail: [] })).toEqual(['muted', 'muted', 'lamp', 'track', 'track'])
 })
 
 test('a stuck task shows its age as a warning, a task without a date its tag', () => {

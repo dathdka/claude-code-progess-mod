@@ -65,6 +65,14 @@ test('the wake says what happened, approves nothing and never quotes a colleague
   expect(wakeText([{ label: 'MR', event: { event: 'mr_merged', target: 'a b; rm' } }])).toContain('MR: merged\n')
 })
 
+test('the wake tells a merge that is built from one that is not, or that nobody can tell', () => {
+  const said = (built: unknown): string => wakeText([{ label: 'MR', event: { event: 'mr_merged', target: 'test', built } }])
+  expect(said(true)).toContain('MR: merged into test and its image is built\n')
+  expect(said(false)).toContain('MR: merged into test, but no image is built yet\n')
+  expect(said(null)).toContain('MR: merged into test; whether it is built is not known\n')
+  expect(said(undefined)).toContain('MR: merged into test\n')
+})
+
 test('the pane shows the open watches first with their age, and why one stopped', () => {
   const stopped = { ...open!, key: 'z', label: 'Thread dev', note: 'no route' }
   const rows = watchRows([stopped, open!], NOW + 12 * 60_000, 40)
