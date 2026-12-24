@@ -1,6 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Readings, RepoStatus } from '../types'
+import { spentOf } from './burn'
 import { readingsFromUsage } from './gauges'
 import { MAX_BYTES, ledgerDone, ledgerPathFor } from './plan'
 import { parseStatus } from './repos'
@@ -24,10 +25,12 @@ export async function logOnce($: EngineInterface, kind: string, error: unknown):
   }
 }
 
-/** The gauges from the session usage, or undefined when the read failed. */
-export async function readUsage($: EngineInterface): Promise<Readings | undefined> {
+/** The gauges and the cost so far from the session usage, or undefined when the read failed. */
+export async function readUsage($: EngineInterface): Promise<{ readings: Readings; usd: number | undefined } | undefined> {
   try {
-    return readingsFromUsage(await $.session.usage())
+    const usage = await $.session.usage()
+
+    return { readings: readingsFromUsage(usage), usd: spentOf(usage) }
   } catch (error) {
     await logOnce($, 'could not read the session usage', error)
 

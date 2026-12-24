@@ -57,6 +57,33 @@ There are 9 towers; with more sessions those that wait, then those at work, get 
 
 The lights move ten times a second, and only while the window has the focus. Measured over 33 seconds, that took Claude Code from 8% to 11% of one processor core; the terminal has more to draw too, how much depends on its graphics. With reduced motion set, or the option `isMotionOn` off, they stand still and there are no fireworks. All this needs Ghostty or kitty; elsewhere the scene stays as it was.
 
+#### Castle moments (v0.24.0)
+
+| In the painting | Means |
+|---|---|
+| Sparks fly from the tree to a window, which flares | A task is done. Tasks done while you looked elsewhere share one ray |
+| A red bar at the painting's foot, a name and `còn 2 / 5` under it | The phase at work and its tasks left, with two or more phases (the list's parents, else the plan's phases). Each task done is a hit |
+| `CƯỜNG ĐỊCH ĐÃ GỤC` | A phase of two or more tasks is done, and others are left |
+| The tree flares, a golden wave lights the castle, `ĐẠI NGHIỆP HOÀN THÀNH` | A whole list of three or more tasks is done |
+| Leaves fall beside the castle | What the session cost in the last minute: few above $0, more from $0.3, many from $1. They are embers from 80% of the 5-hour quota |
+| Clouds, rain and lightning | A test run failed. It rains for 45 seconds, then the clouds stand still until a test run passes, 30 minutes at most |
+
+One show plays at a time, and only while the window has the focus; those due earlier wait up to an hour. The first list a session sees plays nothing. With `isMotionOn` off or reduced motion there are no shows, leaves or rain; the clouds and the bar stay, without moving.
+
+A shell command counts as a test run when it starts a known runner (jest, vitest, mocha, pytest, go, cargo, node --test, maven, gradle, an `npm test` script and others). Its summary decides, then its exit code. A command that was stopped or whose output tells nothing changes nothing.
+
+Mods run without a compiler (no JIT), so a loop over every pixel costs about 40 times what it does in Node, while copying whole arrays costs next to nothing. The big pictures are therefore worked out once, in small steps, and a frame only puts them together. Median time a frame in that runtime, with cells of 10x22 pixels:
+
+| | 58 columns | 96 columns |
+|---|---|---|
+| Ray | 6 ms | 13 ms |
+| Leaves, the most | 4 ms | 9 ms |
+| Storm | 2 ms | 2 ms |
+| Fallen phase | 11 ms | 32 ms |
+| Awakening | 24 ms | 48 ms |
+
+The titles are light masks in `assets/citadel/titles.bin`, made by `python3 tools/gen-titles.py` (needs Pillow and the Noto Serif font).
+
 **Cards:** the pointer on a task or a session in the lists shows its details over `Nên làm tiếp`, in any terminal that reports the pointer, so no row moves. A pane too short for the advice has no cards.
 
 The mod lays all of it over the picture itself: `assets/citadel/scene.bin` holds the painting's pixels (a palette, the dark frame, and what each lit window group changes), `sprites.bin` the houses, fires, tower windows and the firework, cut from paintings, and `hooks/cuts.ts` where each lies.

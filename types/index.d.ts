@@ -93,13 +93,19 @@ export type FlowTask = { key: string; name: string; title: string; tag: string; 
 export type FlowNews = { title: string; text: string; when: string }
 /** A task that reached production this month: a house beside the castle. `link` is the request a press copies, '' without one. */
 export type Built = { key: string; title: string; at: number; link: string }
-/** Fireworks over the castle: when they began, and what picks their colours. */
-export type Show = { at: number; seed: number }
+/** What crosses the painting once: a ray to a window, the title of a beaten phase, the tree's awakening, or fireworks. */
+export type ShowKind = 'ray' | 'felled' | 'awaken' | 'fireworks'
+/** The show that runs: when it began, what picks its colours and paths, and how many window groups were lit before and are lit now. */
+export type Show = { kind: ShowKind; at: number; seed: number; from: number; to: number }
+/** The signs in the sky: how thick leaves fall and whether they are embers, when a storm came (0 for none) and since when it clears (0 while it stands). */
+export type Omen = { leaves: 0 | 1 | 2 | 3; isEmber: boolean; stormAt: number; clearedAt: number }
+/** The phase at work as a foe: its tasks done and in all, how many were done before the last hit, and when that was. */
+export type Foe = { key: string; name: string; done: number; total: number; before: number; at: number }
 /** The board as the script last printed it; `at` = when its sources were read, `problem` = the source that failed. */
 export type Board = { at: number; problem: string; tasks: FlowTask[]; todo: number; done: number; newsSince: string; news: FlowNews[]; built: Built[] }
 
 declare module 'claude-code' {
   interface PluginState {
-    'task-progress': { todos: Item[]; tasks: Item[]; startedAt: number; finishedAt: number; idleCalls: number; sessions: SessionRow[]; gauges: GaugeState | null; quotas: AccountQuota[]; activity: Activity; repos: Repo[]; plan: PlanState | null; planView: PlanView; resume: Resume; autonomy: Autonomy; wasRaised: boolean; watches: Watch[]; board: Board | null; openTask: string; givenName: string; away: Away; hovered: string; show: Show | null }
+    'task-progress': { todos: Item[]; tasks: Item[]; startedAt: number; finishedAt: number; idleCalls: number; sessions: SessionRow[]; gauges: GaugeState | null; quotas: AccountQuota[]; activity: Activity; repos: Repo[]; plan: PlanState | null; planView: PlanView; resume: Resume; autonomy: Autonomy; wasRaised: boolean; watches: Watch[]; board: Board | null; openTask: string; givenName: string; away: Away; hovered: string; show: Show | null; omen: Omen; foe: Foe | null }
   }
 }

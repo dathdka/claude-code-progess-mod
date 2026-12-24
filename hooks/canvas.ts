@@ -85,7 +85,15 @@ export function patchOver(view: View, x0: number, y0: number, x1: number, y1: nu
   return columns > 0 && rows > 0 ? { column, row, columns, rows } : undefined
 }
 
-export const patchSize = (view: View, patch: Patch): { width: number; height: number } => ({ width: patch.columns * view.cellW, height: patch.rows * view.cellH })
+export const patchSize = (view: View, patch: Patch): { width: number; height: number } => ({ width: Math.round(patch.columns * view.cellW), height: Math.round(patch.rows * view.cellH) })
+
+/** Every cell of the box. */
+export const wholePatch = (view: View): Patch => ({ column: 0, row: 0, columns: view.columns, rows: view.rows })
+
+export const isOverlapping = (a: Patch, b: Patch): boolean => a.column < b.column + b.columns && b.column < a.column + a.columns && a.row < b.row + b.rows && b.row < a.row + a.rows
+
+/** The same box with half the pixels each way: for a picture of all of it that would weigh too much. */
+export const halved = (view: View): View => ({ ...view, cellW: view.cellW / 2, cellH: view.cellH / 2, scale: view.scale / 2, left: view.left / 2, top: view.top / 2 })
 
 /** Per pixel of one axis: the two scene pixels it lies between and the share of the second; -1 outside the painting. */
 function axis(count: number, first: number, margin: number, scale: number, limit: number) {
@@ -160,6 +168,81 @@ export function addLight(out: Uint8Array, offset: number, color: Rgb, amount: nu
 export function cover(out: Uint8Array, offset: number, color: Rgb, amount: number): void {
   const share = Math.min(1, amount)
   for (let c = 0; c < 3; c += 1) out[offset + c] = out[offset + c]! * (1 - share) + color[c]! * share
+}
+
+/** Pixels as 32-bit words, so that one step works on a whole pixel: the runtime has no fast loops, and a picture has many pixels. */
+export const wordsOf = (rgba: Uint8Array): Uint32Array => new Uint32Array(rgba.buffer, rgba.byteOffset, rgba.length / 4)
+export const pack = ([red, green, blue]: Rgb): number => red | (green << 8) | (blue << 16)
+
+const RED_BLUE = 0xff00ff
+const GREEN = 0xff00
+const OPAQUE = 0xff000000
+/** Shares of a packed colour are counted in parts of this. */
+export const FULL = 256
+
+/** `share` of 256 parts of a packed colour over another. */
+export const mixed = (under: number, over: number, share: number): number =>
+  ((((under & RED_BLUE) * (FULL - share) + (over & RED_BLUE) * share) >>> 8) & RED_BLUE) | ((((under & GREEN) * (FULL - share) + (over & GREEN) * share) >>> 8) & GREEN) | OPAQUE
+
+/** `out` = `from` with `share` of 256 parts of `to` in it; clear pixels stay clear. */
+export function blend(from: Uint8Array, to: Uint8Array, share: number): Uint8Array {
+  if (share <= 0) return from.slice()
+  if (share >= FULL) return to.slice()
+  const out = from.slice()
+  const a = wordsOf(out)
+  const b = wordsOf(to)
+  for (let i = 0; i < a.length; i += 1) if (a[i] !== 0 && a[i] !== b[i]) a[i] = mixed(a[i]!, b[i]!, share)
+
+  return out
+}
+
+/** A patch to draw small things on, with what every point needs worked out once. */
+export type Pen = { words: Uint32Array; width: number; height: number; left: number; top: number; scale: number }
+
+export function penOf(view: View, patch: Patch, out: Uint8Array): Pen {
+  return { words: wordsOf(out), ...patchSize(view, patch), left: view.left - patch.column * view.cellW, top: view.top - patch.row * view.cellH, scale: view.scale }
+}
+
+/** A soft point of a packed colour at a scene point, shared between the four pixels it lies on. */
+export function dot(pen: Pen, x: number, y: number, color: number, amount: number): void {
+  const { words, width } = pen
+  const px = pen.left + x * pen.scale - 0.5
+  const py = pen.top + y * pen.scale - 0.5
+  const x0 = Math.floor(px)
+  const y0 = Math.floor(py)
+  if (x0 < 0 || y0 < 0 || x0 + 1 >= width || y0 + 1 >= pen.height) return
+  const fx = px - x0
+  const fy = py - y0
+  const at = y0 * width + x0
+  if (words[at] === 0 || words[at + width + 1] === 0) return
+  const all = Math.min(1, amount) * FULL
+  words[at] = mixed(words[at]!, color, (all * (1 - fx) * (1 - fy)) | 0)
+  words[at + 1] = mixed(words[at + 1]!, color, (all * fx * (1 - fy)) | 0)
+  words[at + width] = mixed(words[at + width]!, color, (all * (1 - fx) * fy) | 0)
+  words[at + width + 1] = mixed(words[at + width + 1]!, color, (all * fx * fy) | 0)
+}
+
+/** Light that fades evenly from its middle, with no edge to see. */
+export function glow(view: View, patch: Patch, x: number, y: number, reach: number, color: Rgb, amount: number, out: Uint8Array): void {
+  around(view, patch, x, y, reach, out, (offset, dx, dy) => {
+    const near = 1 - Math.hypot(dx, dy) / reach
+    if (near > 0) addLight(out, offset, color, near * near * near * amount)
+  })
+}
+
+/** The same value between 0 and 1 for the same number, with no pattern to see. */
+export function noise(n: number): number {
+  const v = Math.sin(n * 127.1) * 43758.5453
+
+  return v - Math.floor(v)
+}
+
+export const clamp01 = (v: number): number => Math.min(1, Math.max(0, v))
+/** 0 up to `from`, 1 from `to`, a soft step between. */
+export function smooth(from: number, to: number, v: number): number {
+  const t = clamp01((v - from) / (to - from))
+
+  return t * t * (3 - 2 * t)
 }
 
 /** Base64 as the terminal's pictures take it; the engine's environment has it, the language's typings do not yet. */
