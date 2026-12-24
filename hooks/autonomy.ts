@@ -10,7 +10,7 @@ export const NO_AUTONOMY: Autonomy = { level: 'ask', isRaised: false, isLowered:
 export const LEVEL_GAP = 2
 const LEVELS_TITLE = 'Tự động'
 /** The prompt origins that are the user's own hand. */
-const PERSON_ORIGINS: readonly string[] = ['composer', 'bridge']
+export const PERSON_ORIGINS: readonly string[] = ['composer', 'bridge']
 
 const rank = (level: Level): number => LEVELS.findIndex(l => l.id === level)
 const nameOf = (level: Level): string => LEVELS.find(l => l.id === level)?.label ?? level

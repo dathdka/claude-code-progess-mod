@@ -2197,7 +2197,9 @@ test('a roadmap file in the project adds no tab', async ($, on) => {
   await readPlan($, clock)
   await clock.advance(5000)
   const ui = await mountPane($)
-  expect((await ui.findAll({ type: 'Button' })).map(b => b.props.label)).toEqual(['Việc', 'Plan', 'Hỏi từng bước', 'Tới push', 'Tới MR'])
+  // the replay buttons of the empty list are no tabs
+  const labels = (await ui.findAll({ type: 'Button' })).map(b => b.props.label).filter(l => !['Hôm nay', 'Tháng này', 'Xuất GIF'].includes(String(l)))
+  expect(labels).toEqual(['Việc', 'Plan', 'Hỏi từng bước', 'Tới push', 'Tới MR'])
   await ui.unmount()
 })
 

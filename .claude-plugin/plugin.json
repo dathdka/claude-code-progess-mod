@@ -1,6 +1,6 @@
 {
   "name": "task-progress",
-  "version": "0.24.0",
+  "version": "0.25.0",
   "description": "Pane tracking the session's todo/task list with a progress bar and a citadel scene whose windows light as tasks finish",
   "types": "./types/index.d.ts",
   "userConfig": {
@@ -64,6 +64,30 @@
       "description": "One Haiku call per idle spell sums up Claude's last answers, which counts toward your usage. Off: the card shows the answer's first sentence and the next step.",
       "default": true
     },
+    "nightMaxItems": {
+      "type": "number",
+      "title": "Night shift: items at most",
+      "description": "How many items one night shift runs (1-20).",
+      "default": 5
+    },
+    "nightMaxFiveHour": {
+      "type": "number",
+      "title": "Night shift: 5-hour quota cap (%)",
+      "description": "At this fill of the 5-hour window the shift waits for the reset (1-95).",
+      "default": 80
+    },
+    "nightMaxSevenDay": {
+      "type": "number",
+      "title": "Night shift: 7-day quota cap (%)",
+      "description": "At this fill of the 7-day window the shift stops (1-95).",
+      "default": 85
+    },
+    "isWitnessOn": {
+      "type": "boolean",
+      "title": "Check Claude's claims against what it ran",
+      "description": "After a long answer a small model (Haiku) looks for claims that no command of the session bears out, and a second one (Sonnet) has to agree before the pane shows them. Counts toward your usage; rests from 90% of the 5-hour quota on.",
+      "default": true
+    },
     "prTargets": {
       "type": "string",
       "title": "Branches a session may open merge requests into",
@@ -80,6 +104,12 @@
       "type": "string",
       "title": "Commands that always need you (regular expression)",
       "description": "While the level is above 'Hỏi từng bước', a matching shell command opens a permission dialog in a turn you did not type. Empty: none.",
+      "default": ""
+    },
+    "prodPattern": {
+      "type": "string",
+      "title": "Production hosts (regular expression)",
+      "description": "A shell command whose network or database client goes to a matching host, address or port asks you before it changes anything there, at every automation level. Empty: off.",
       "default": ""
     },
     "watchPattern": {

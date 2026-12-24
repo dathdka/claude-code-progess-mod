@@ -71,6 +71,7 @@ export function buildRows(selfId: string, entries: readonly RegistryEntry[], rec
         waitKind: isAsking ? ('permission' as const) : isWaiting ? ('answer' as const) : ('' as const),
         waitSince: isAsking ? (r?.waitingSince ?? e.statusSince) : isWaiting ? e.statusSince : 0,
         waitFor: isWaiting ? waitForOf(r) : '',
+        ...(r?.files === undefined ? {} : { files: r.files }),
       }
     })
     .sort(compare)

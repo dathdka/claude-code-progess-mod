@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { BOARD_ROWS_KEPT, litWindows, sceneLayout, shareRows } from './layout'
+import { BOARD_ROWS_KEPT, alertRoom, litWindows, nightRoom, sceneLayout, shareRows } from './layout'
 
 test('a roomy pane gets the full 96x16 scene, wider panes still 96', () => {
   expect(sceneLayout(96, 40)).toEqual({ columns: 96, rows: 16, firstRow: 0 })
@@ -87,4 +87,15 @@ test('the board keeps more rows than a list before the parts around it stay', ()
   expect(shareRows(19, wanted).finished).toBe(2)
   const board = shareRows(19, wanted, BOARD_ROWS_KEPT)
   expect([board.tasks >= BOARD_ROWS_KEPT, board.finished]).toEqual([true, 0])
+})
+
+test('the night shift leaves the list its shortest form, and in a low pane keeps its title and buttons', () => {
+  expect([20, 13, 9, 7, 6, 4, 3, 2, 1, 0, -3].map(nightRoom)).toEqual([8, 8, 4, 2, 2, 2, 1, 0, 0, 0, 0])
+  // with the blank row above it and one row of the list it never needs more than there is
+  for (let room = 0; room < 40; room += 1) expect(nightRoom(room) === 0 || nightRoom(room) + 2 <= room).toBe(true)
+})
+
+test('the first alert is seen in a low pane too, and the list never goes without a row', () => {
+  expect([20, 9, 7, 5, 3, 2, 1, 0, -3].map(alertRoom).map(n => Math.min(n, 4))).toEqual([4, 4, 2, 1, 1, 0, 0, 0, 0])
+  for (let room = 0; room < 40; room += 1) expect(alertRoom(room) === 0 || alertRoom(room) + 2 <= room).toBe(true)
 })

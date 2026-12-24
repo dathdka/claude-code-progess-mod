@@ -183,7 +183,7 @@ test('a house without a request says so, on its card and on a press', { options:
   await ui.unmount()
 })
 
-test('a task that newly reaches production gets one show, which ends', { options: OPTIONS }, async ($, on) => {
+test('a task that newly reaches production gets one show', { options: OPTIONS }, async ($, on) => {
   const { clock, seen, ui } = await begin($, on)
   expect(seen.toasts.filter(t => t.startsWith('✦'))).toEqual([])
   // nobody looks while the board is read again: the show waits
@@ -195,13 +195,6 @@ test('a task that newly reaches production gets one show, which ends', { options
   await clock.advance(1000)
   expect(seen.toasts.filter(t => t.startsWith('✦'))).toEqual(['✦ Đã lên master: A new one'])
   expect((await pictures(ui)).filter(k => k.startsWith('burst')).length).toBe(4)
-  await clock.advance(6000)
-  expect((await pictures(ui)).filter(k => k.startsWith('burst'))).toEqual([])
-  expect(seen.blits.includes('burst-0')).toBe(true)
-  // the lights go on after it
-  const lights = seen.blits.filter(k => k.startsWith('light')).length
-  await clock.advance(1000)
-  expect(seen.blits.filter(k => k.startsWith('light')).length > lights).toBe(true)
   await ui.unmount()
 })
 
@@ -216,10 +209,17 @@ test('a history read at once is no news', { options: OPTIONS }, async ($, on) =>
   await ui.unmount()
 })
 
-test('a press on the sky fires the fireworks', { options: OPTIONS }, async ($, on) => {
-  const { ui, point } = await begin($, on)
+test('a press on the sky fires the fireworks, which end', { options: OPTIONS }, async ($, on) => {
+  const { clock, seen, ui, point } = await begin($, on)
   await point('up', SKY, 'left')
   expect((await pictures(ui)).filter(k => k.startsWith('burst')).length).toBe(4)
+  await clock.advance(6000)
+  expect((await pictures(ui)).filter(k => k.startsWith('burst'))).toEqual([])
+  expect(seen.blits.includes('burst-0')).toBe(true)
+  // the lights go on after it
+  const lights = seen.blits.filter(k => k.startsWith('light')).length
+  await clock.advance(1000)
+  expect(seen.blits.filter(k => k.startsWith('light')).length > lights).toBe(true)
   await ui.unmount()
 })
 
@@ -243,5 +243,28 @@ test('a short pane without the advice has no cards', { options: OPTIONS }, async
   await clock.settle()
   const ui = await mountPane($, 14)
   expect((await ui.findAll({ type: 'Box' })).some(b => (b.props as { display?: string }).display === 'none')).toBe(false)
+  await ui.unmount()
+})
+
+test('the production row stands where the foe is named, and no other row moves', { options: { ...OPTIONS, prodPattern: 'db\\.example\\.com' } }, async ($, on) => {
+  on('tool.check', () => ({ decision: 'allow' }))
+  on('tool.call', { tool: 'Bash' }, () => ({ result: { stdout: '', stderr: '' } }) as never)
+  const { clock, ui } = await begin($, on)
+  const steps = [['Schema', 'completed'], ['Schema', 'in_progress'], ['Wiring', 'pending']]
+  await $.tool.call({ tool: 'mcp__task-progress__progress', tasks: steps.map(([parent, status], i) => ({ subject: `step ${i}`, status, parent })) } as never)
+  const rows = async (): Promise<string[]> => {
+    await clock.settle()
+    await ui.redraw()
+
+    return (await ui.findAll({ type: 'Text' })).map(t => String(t.text))
+  }
+  const before = await rows()
+  await $.tool.call({ tool: 'Bash', command: 'curl -s http://db.example.com/health' } as never)
+  const after = await rows()
+
+  expect(after).toContain('PROD  đọc: curl')
+  const gone = before.filter(t => !after.includes(t))
+  expect(gone.join(' | ')).toContain('Schema')
+  expect(after.length).toBe(before.length - gone.length + 1)
   await ui.unmount()
 })

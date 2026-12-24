@@ -1,41 +1,44 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { AccountQuota, Activity, GaugeState, Item, PlanState, PlanView, Repo, Resume, SessionRow, TaskStatus, TrackedPlan } from '../types'
+import type { AccountQuota, Activity, GaugeState, Item, Repo, Resume, SessionRow, TaskStatus } from '../types'
 import { isOk, parseProgressInput, summarize, withContext, withReminder } from './helpers'
 import { EMPTY_ACTIVITY, begin, end, touchedDirectory } from './activity'
 import { BAND_TICK_MS, DEFAULT_RESUME_MINUTES, DEFAULT_SOUND_SECONDS, GAUGE_STALE_MS, GIT_POLL_MS, LIST_TOOLS, MAX_RESUME_MINUTES, MAX_SOUND_SECONDS, MIN_RESUME_MINUTES, MIN_SOUND_SECONDS, PANE, PLAN_MS, POLL_MS, PROGRESS_TOOL, PROGRESS_TOOL_SPEC, TELL_USAGE, USAGE_MS, USAGE_PROMPT } from './constants'
 import { contextAlarm, freshLimitAlerts, limitName, readingsFromUsage, resetText } from './gauges'
 import { newlyWaiting, parseTell, resolveTarget } from './overview'
-import { MAX_BYTES, NO_ANNOUNCED, freshPhases, isCleanPlanPath, parsePlan, planPathOf, plansOf, shouldResetFocus, touchPlanState, withLedgerState, withParsed } from './plan'
-import type { Announced } from './plan'
-import { phaseNumber } from './planview'
+import { announcePhases, notePlan, refreshPlan, resetPlanWatch, setPlan } from './planwatch'
 import { isAllDone } from './progress'
 import { noticeFor, raiseNotice } from './notify'
 import { applyReading, cacheRoot, touchRepo } from './repos'
 import type { RootCache } from './repos'
+import { beginProd, configureProd, endProd, markProdRun, prodVerdict, startProd } from './prodgate'
 import { playDone, soundPath } from './sound'
 import { hasSessionIdChanged, pollSessions, publishProgress, publishQuota, readOwnEntry, readQuotas, removeRecord, resetSyncState } from './sync'
-import { findRoot, logOnce, readLedger, readStatus, readUsage, resetWatchState } from './watch'
+import { findRoot, logOnce, readStatus, readUsage, resetWatchState } from './watch'
+import { afterCall, clashBefore, closeTerritory, ownFiles, resetTerritory, takeUnpublished } from './territory'
+import type { Clash } from './territory'
+import { clearTestimony, configureWitness, noteCall, notePrompt, noteReport, openWitness, resetWitness, testify } from './testify'
 import { DEFAULT_ACCOUNTS, parseAccounts } from './accounts'
 import { autoProblem, configureAuto, detectWatches, noteForPrompt, pollWatches, resetAuto, whyAsk } from './auto'
 import type { Account } from './accounts'
 import { beginAway, configureAway, noteAnswer, noteWork, prepareReturn } from './away'
 import { renderBand } from './band'
+import { COUNCIL_COMMAND, councilAnswer, resetCouncil, runCouncilCommand, setUpCouncil, takeReport } from './council'
 import { renderPane } from './pane'
+import { configureChronicle, openChronicle, runChronicle } from './chronicle'
 import { BOARD_MS, configureFlow, hasFlow, titleForPrompt } from './flowstate'
 import { PULSE_MS, TOUCH_KEY, configureLiving, loadScene, pulse, readBoard, touched } from './living'
 import { FOLLOW_MS } from './follow'
 import { noteList, noteSpent, noteTest } from './moments'
+import { NIGHT_COMMAND, NIGHT_TICK_MS, configureNight, isNightTurn, noteBackground, noteNightAsk, noteNightEnd, noteNightLoad, noteNightPrompt, noteNightStop, noteNightTurn, resetNight, runNight, tickNight } from './night'
 import { cardLines, endsWithQuestion, firstLine, firstSentence } from './resume'
 import { EMPTY_RESUME, progressRecord } from './share'
-import { appliedPlans } from './planstate'
 
 const activity = atom({ plugin: 'task-progress', key: 'activity' } as const, EMPTY_ACTIVITY as Activity)
 const finishedAt = atom({ plugin: 'task-progress', key: 'finishedAt' } as const, 0)
 const gauges = atom({ plugin: 'task-progress', key: 'gauges' } as const, null as GaugeState | null)
 const idleCalls = atom({ plugin: 'task-progress', key: 'idleCalls' } as const, 0)
-const planAtom = atom({ plugin: 'task-progress', key: 'plan' } as const, null as PlanState | null)
 const quotas = atom({ plugin: 'task-progress', key: 'quotas' } as const, [] as AccountQuota[])
 const repos = atom({ plugin: 'task-progress', key: 'repos' } as const, [] as Repo[])
 const sessions = atom({ plugin: 'task-progress', key: 'sessions' } as const, [] as SessionRow[])
@@ -43,7 +46,6 @@ const startedAt = atom({ plugin: 'task-progress', key: 'startedAt' } as const, 0
 const tasks = atom({ plugin: 'task-progress', key: 'tasks' } as const, [] as Item[])
 const todos = atom({ plugin: 'task-progress', key: 'todos' } as const, [] as Item[])
 const resumeAtom = atom({ plugin: 'task-progress', key: 'resume' } as const, EMPTY_RESUME as Resume)
-const viewAtom = atom({ plugin: 'task-progress', key: 'planView' } as const, { view: 'todo', focus: null, pressedAt: 0 } as PlanView)
 
 let isSoundOn = true
 let isWaitSoundOn = false
@@ -63,16 +65,6 @@ let callSeq = 0
 let runId = ''
 let roots: RootCache = new Map()
 let isPollingRepos = false
-/** The text last parsed for each tracked plan file, so an unchanged file is not parsed again. */
-let planTexts: ReadonlyMap<string, string> = new Map()
-let isReadingPlan = false
-/** The tracked plans at the end of the last read: when one left the list or the phases shrank, a kept focus index would point into another plan. */
-let seenPlans: readonly TrackedPlan[] = []
-/** A refresh was asked for while a read was running: the read runs once more. */
-let isPlanDirty = false
-/** Per tracked plan, its phase names and the phases complete at the last read (a phase is news only when it newly joins them). */
-let announced: Announced = NO_ANNOUNCED
-
 let isPolling = false
 /** The account directories whose sessions the pane shows, parsed from `accounts` at session start. */
 let accounts: readonly Account[] = []
@@ -88,7 +80,7 @@ async function refreshSessions($: EngineInterface): Promise<void> {
   if (isPolling) return
   isPolling = true
   try {
-    if (await hasSessionIdChanged($)) await publishNow($)
+    if ((await hasSessionIdChanged($)) || takeUnpublished()) await publishNow($)
     const known = await readQuotas($, accounts, await read($, quotas))
     await update($, quotas, () => known)
     const rows = await pollSessions($, accounts)
@@ -232,108 +224,6 @@ async function pollRepos($: EngineInterface): Promise<void> {
   }
 }
 
-/** One read of one tracked plan file; a failed read, a file too large, or one without tasks keeps that plan's last parse. */
-async function readOnePlan($: EngineInterface, path: string): Promise<void> {
-  const text = await $.fs.read(path)
-  if (typeof text !== 'string' || text.length > MAX_BYTES) return
-  const entry = plansOf(await read($, planAtom)).find(t => t.path === path)
-  // the plan left the list while the file was read (the text is discarded), or it is unchanged since its last parse
-  if (entry === undefined || (entry.plan !== null && planTexts.get(path) === text)) return
-  planTexts = new Map([...planTexts, [path, text]])
-  const parsed = parsePlan(text, path.slice(path.lastIndexOf('/') + 1))
-  if (parsed !== undefined) await update($, planAtom, s => (s === null ? s : { ...s, plans: withParsed(plansOf(s), path, parsed) }))
-}
-
-/** Every tracked plan file and its ledger are read, each failure kept to its own file. */
-async function readPlansOnce($: EngineInterface): Promise<void> {
-  const paths = plansOf(await read($, planAtom)).map(t => t.path)
-  planTexts = new Map([...planTexts].filter(([path]) => paths.includes(path)))
-  for (const path of paths) {
-    await readOnePlan($, path).catch(error => logOnce($, 'could not read a plan file', error))
-    const done = await readLedger($, path)
-    if (done !== undefined) await update($, planAtom, s => withLedgerState(s, path, done))
-  }
-}
-
-/** The tracked plan files are read; a request made during a read makes it run once more, so none is dropped. */
-async function refreshPlan($: EngineInterface): Promise<void> {
-  if (isReadingPlan) {
-    isPlanDirty = true
-    return
-  }
-  isReadingPlan = true
-  try {
-    do {
-      isPlanDirty = false
-      await readPlansOnce($)
-    } while (isPlanDirty)
-    const plans = plansOf(await read($, planAtom))
-    if (shouldResetFocus(seenPlans, plans)) await update($, viewAtom, (v): PlanView => ({ ...v, focus: null }))
-    seenPlans = plans
-    await announcePhases($)
-    await noteList($)
-  } catch (error) {
-    await logOnce($, 'could not read the plan file', error)
-  } finally {
-    isReadingPlan = false
-  }
-  // a touch after the last pass but before the flag was cleared would otherwise wait for the next poll
-  if (isPlanDirty) await refreshPlan($)
-}
-
-/** Raises one toast per phase that has just become complete; a plan's first read, or a change in its phase names, only sets its baseline. */
-async function announcePhases($: EngineInterface): Promise<void> {
-  try {
-    const applied = await appliedPlans($) // `announced` is read after the last await: overlapping callers never announce twice
-    const { fresh, next } = freshPhases(announced, applied)
-    announced = next
-    for (const phase of fresh) {
-      try {
-        $.ui.toast(`Phase ${phaseNumber(phase.index)} ${phase.name} done (${phase.total}/${phase.total})`)
-      } catch {
-        // a toast is a side effect: it must never throw into the session
-      }
-    }
-  } catch {
-    // announcing is a side effect: it must never reach the session
-  }
-}
-
-/** `/task-progress-plan <absolute .md path>` follows only that plan file and pins it, `off` stops following plans. */
-async function setPlan($: EngineInterface, args: string): Promise<string> {
-  const path = args.trim()
-  if (path === 'off') {
-    await update($, planAtom, () => null)
-    await update($, viewAtom, (v): PlanView => ({ ...v, view: 'todo' }))
-    planTexts = new Map()
-    announced = NO_ANNOUNCED // the next read of a plan is a silent baseline again
-
-    return 'Plan tracking stopped.'
-  }
-  if (!path.startsWith('/')) return 'Usage: /task-progress-plan <absolute path to a .md plan> | off (the path must be absolute)'
-  if (!isCleanPlanPath(path)) return 'The plan must be a Markdown file (.md) whose path has no control characters.'
-  planTexts = new Map()
-  const now = await $.clock.now()
-  await update($, planAtom, () => ({ plans: [{ path, plan: null, lastTouchedAt: now, done: [] }], isPinned: true }))
-  await refreshPlan($)
-
-  return `Following ${path}.`
-}
-
-/** A tool call touched `path`: when it names a plan file the session also follows it (unless the user pinned one) and reads it at once. */
-async function notePlan($: EngineInterface, tool: string, input: Record<string, unknown>): Promise<void> {
-  try {
-    const path = planPathOf(tool, input)
-    if (path === undefined) return
-    // appended inside the update, so two touches in a row both land
-    const now = await $.clock.now()
-    await update($, planAtom, s => touchPlanState(s, path, now))
-    if (plansOf(await read($, planAtom)).some(t => t.path === path)) await refreshPlan($)
-  } catch {
-    // following a plan is a side effect: it must never reach the tool call
-  }
-}
-
 async function refreshStatus($: EngineInterface) {
   const list = [...(await read($, todos)), ...(await read($, tasks))]
   const { done, total, percent } = summarize(list)
@@ -361,7 +251,19 @@ async function refreshStatus($: EngineInterface) {
 
 /** Publishes the list and the resume fields together: the one way this session's record is written. */
 async function publishNow($: EngineInterface): Promise<void> {
-  await publishProgress($, [...(await read($, todos)), ...(await read($, tasks))], await read($, resumeAtom))
+  await publishProgress($, [...(await read($, todos)), ...(await read($, tasks))], await read($, resumeAtom), await ownFiles($))
+}
+
+/** The result of a call with what the other sessions' edits say about its file; an edit of this session goes into its record. */
+async function withLand<T extends { context?: readonly string[] }>($: EngineInterface, call: { tool: string; agentId?: string }, ran: T, clashes: readonly Clash[]): Promise<T> {
+  try {
+    const { notes, isDue } = await afterCall($, call, clashes)
+    if (isDue) await publishNow($)
+
+    return notes.reduce((result, note) => withContext(result, note), ran)
+  } catch {
+    return ran // the record and the warning must never reach the tool call
+  }
 }
 
 /** Changes the resume state and republishes; a failure is logged once and never reaches the turn. */
@@ -398,6 +300,18 @@ async function clearAsk($: EngineInterface, tool: string): Promise<void> {
 /** A list update that worked, in the normal transcript view. */
 const isQuietUpdate = (row: { tool: string; isErrored: boolean; isExpanded?: boolean }): boolean => row.tool === PROGRESS_TOOL && !row.isErrored && row.isExpanded !== true
 
+const UNREAD_LEVEL = { decision: 'ask' as const, reason: 'task-progress: không đọc được mức tự động' }
+
+/** What stands against a shell command: a change on production, or what the automation level does not cover; undefined for nothing. */
+async function shellVerdict($: EngineInterface, input: unknown): Promise<{ decision: 'ask' | 'deny'; reason: string } | undefined> {
+  // nobody is there to answer a turn of the night shift: it is refused, not asked
+  const gated = await prodVerdict($, input, await isNightTurn($))
+  if (gated !== undefined) return gated
+  const reason = await whyAsk($, input)
+
+  return reason === undefined ? undefined : { decision: 'ask', reason: `task-progress: ${reason}` }
+}
+
 export const register: Register = (on, options) => {
   isSoundOn = options.isSoundOn !== false
   accountsConfig = typeof options.accounts === 'string' ? options.accounts : DEFAULT_ACCOUNTS
@@ -416,15 +330,17 @@ export const register: Register = (on, options) => {
   runId = Math.random().toString(36).slice(2, 8)
   roots = new Map()
   isPollingRepos = false
-  planTexts = new Map()
-  seenPlans = []
-  isReadingPlan = false
-  isPlanDirty = false
-  announced = NO_ANNOUNCED
+  resetPlanWatch()
+  resetCouncil()
+  resetTerritory()
   configureAuto(options)
+  configureProd(options)
+  configureWitness(options)
   configureFlow(options)
   configureAway(options)
   configureLiving(options)
+  configureChronicle(options)
+  configureNight(options)
   resetWatchState()
   resetSyncState()
   customSound = typeof options.soundFile === 'string' ? options.soundFile : ''
@@ -446,12 +362,24 @@ export const register: Register = (on, options) => {
       name: 'task-progress-plan',
       description: 'Follow a Markdown plan file in the pane: /task-progress-plan <absolute path> | off',
     })
+    await $.command.register({
+      name: NIGHT_COMMAND,
+      description: 'A queue of work for while you are away: /task-progress-night add <work> | list | drop <n> | clear | start | late | stop',
+    })
+    await $.command.register({
+      name: 'task-progress-chronicle',
+      description: 'Replay the work in the painting: /task-progress-chronicle [day|month|gif]',
+    })
     await update($, activity, () => EMPTY_ACTIVITY)
     await publishNow($)
     const parsed = parseAccounts(accountsConfig, (await $.env.get('HOME')) ?? '')
     accounts = parsed.accounts
     if (parsed.skipped.length > 0) await logOnce($, 'accounts entries skipped', new Error(parsed.skipped.join(', ')))
     if (autoProblem() !== '') await logOnce($, 'automation options', new Error(autoProblem()))
+    await startProd($)
+    await openWitness($)
+    await openChronicle($)
+    await setUpCouncil($)
     await refreshSessions($)
     await refreshGauges($)
     if (hasFlow()) {
@@ -484,12 +412,19 @@ export const register: Register = (on, options) => {
     $.clock.every(PLAN_MS, () => {
       void refreshPlan($)
     })
+    $.clock.every(NIGHT_TICK_MS, () => {
+      void tickNight($)
+    })
 
     return next(e)
   })
 
   on('session.end', async ($, e, next) => {
+    // the shift first: nothing after it may keep it running
+    await resetNight($, e.reason)
     await resetAuto($)
+    await resetWitness($, e.reason)
+    await closeTerritory($)
     await removeRecord($, e.sessionId)
 
     return next(e)
@@ -501,6 +436,12 @@ export const register: Register = (on, options) => {
     return { text: 'Task progress pane opened.' }
   })
 
+  on('command.run', { command: 'task-progress-chronicle' }, async ($, e) => {
+    await $.ui.open({ id: PANE, title: 'Task progress' })
+
+    return { text: await runChronicle($, e.args) }
+  }).catch((_$, e, next) => next(e))
+
   on('prompt.compose', async ($, e, next) => {
     const composed = await next(e)
 
@@ -510,24 +451,35 @@ export const register: Register = (on, options) => {
   // Counts and records what runs (the stale-list counter and the activity share this one hook: two unmatched hooks are refused). It returns what the tool returns (with a stale-list reminder for the model at every 10th main-session call) and has no `.catch`: a catch handler would
   // call `next` again and run a tool twice when the tool itself throws.
   on('tool.call', async ($, e, next) => {
-    if (LIST_TOOLS.includes(e.tool)) return next(e)
+    if (LIST_TOOLS.includes(e.tool)) {
+      const listed = await next(e)
+      if (e.agentId === undefined) noteCall(e.tool, e, listed)
+
+      return listed
+    }
     const counted = e.agentId === undefined ? await countCall($) : 0
     callSeq += 1
     const id = `${runId}-${callSeq}`
     await beginCall($, e, id)
+    await beginProd($, e, id)
+    const clashes = await clashBefore($, e.tool, e as unknown as Record<string, unknown>)
     try {
       const ran = await next(e)
       await endCall($, e, id, isOk(ran))
+      await endProd($, id, ran)
       await clearAsk($, e.tool)
       if (e.tool === 'Bash') await noteTest($, e, ran)
+      if (e.agentId === undefined) noteCall(e.tool, e, ran)
 
       if (!isOk(ran)) return ran
+      if (e.tool === 'Bash') await noteBackground($, ran.result)
       const note = e.tool === 'Bash' ? await detectWatches($, e, ran.result) : undefined
-      const noted = note === undefined ? ran : withContext(ran, note)
+      const noted = await withLand($, e, note === undefined ? ran : withContext(ran, note), clashes)
 
       return e.agentId === undefined ? await remind($, noted, counted) : noted
     } catch (error) {
       await endCall($, e, id, false)
+      await endProd($, id, undefined)
       await clearAsk($, e.tool)
       throw error
     }
@@ -537,6 +489,7 @@ export const register: Register = (on, options) => {
   on('tool.run', async ($, e, next) => {
     try {
       await clearAsk($, e.tool)
+      await markProdRun($, e.tool_use_id)
     } catch {
       // the run must never wait on the band
     }
@@ -547,16 +500,25 @@ export const register: Register = (on, options) => {
   // Only tightens: the engine's verdict first, then a question to the user where the level does not cover the command. A guard that fails asks too.
   on('tool.check', { tool: 'Bash' }, async ($, e, next) => {
     const verdict = await next(e)
-    const reason = verdict.decision === 'deny' ? undefined : await whyAsk($, e.input)
 
-    return reason === undefined ? verdict : { decision: 'ask' as const, reason: `task-progress: ${reason}` }
-  }).catch(() => ({ decision: 'ask' as const, reason: 'task-progress: không đọc được mức tự động' }))
+    return verdict.decision === 'deny' ? verdict : ((await shellVerdict($, e.input)) ?? verdict)
+  }).catch(() => UNREAD_LEVEL)
+  // a watch runs a shell command as well
+  on('tool.check', { tool: 'Monitor' }, async ($, e, next) => {
+    const verdict = await next(e)
+
+    return verdict.decision === 'deny' ? verdict : ((await shellVerdict($, e.input)) ?? verdict)
+  }).catch(() => UNREAD_LEVEL)
 
   on('prompt.submit', async ($, e, next) => {
     // a host that names no origin is not the user's hand
     const origin = e.origin as typeof e.origin | undefined
-    const note = await noteForPrompt($, origin?.kind ?? '')
+    // first, so that a shift stops the moment the user writes
+    const night = await noteNightPrompt($, e)
+    if (night.refusal !== undefined) return { drop: night.refusal }
+    const note = await noteForPrompt($, night.origin)
     const noted = note === undefined ? e : { ...e, context: [...(e.context ?? []), note] }
+    if (e.command === undefined) notePrompt(e.text, origin?.kind ?? '')
     // a prompt of this mod is not what the user last asked for
     if (e.command === undefined && !(origin?.kind === 'plugin' && origin.name === $.plugin.name)) {
       await setResume($, r => ({ ...notAsking(r), lastPrompt: firstLine(e.text), reply: '', asks: false, lastTurnAt: 0 }))
@@ -567,22 +529,53 @@ export const register: Register = (on, options) => {
   }).catch((_$, e, next) => next(e))
 
   on('turn.start', async ($, e, next) => {
-    if (e.agentId === undefined) await noteWork($)
+    if (e.agentId === undefined) {
+      await noteNightTurn($, e)
+      await noteWork($)
+      await clearTestimony($)
+    }
 
     return next(e)
   }).catch((_$, e, next) => next(e))
 
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) {
+      await noteNightEnd($, e)
       const now = await $.clock.now()
       await setResume($, r => ({ ...notAsking(r), reply: firstSentence(e.answer), asks: endsWithQuestion(e.answer), lastTurnAt: now }))
       await noteAnswer($, e.answer, now)
-    }
+      // not awaited: the turn must not wait for the models
+      if (e.reason === 'answer') void testify($, e.answer)
+    } else if (!(await councilAnswer($, e))) noteReport(e.answer) // a member's vote never reaches the main thread: it is no evidence there
+
+    return next(e)
+  }).catch((_$, e, next) => next(e))
+
+  // The council's members are hidden from the model, and what they report stays out of the conversation.
+  on('agent.offer', { agent: 'task-progress:council-breaker' }, () => ({ isOffered: false }))
+  on('agent.offer', { agent: 'task-progress:council-minimalist' }, () => ({ isOffered: false }))
+  on('agent.offer', { agent: 'task-progress:council-operator' }, () => ({ isOffered: false }))
+
+  on('agent.report', async ($, e, next) => (await takeReport($, e)) ?? next(e)).catch((_$, e, next) => next(e))
+
+  on('command.run', { command: COUNCIL_COMMAND }, async ($, e) => ({ text: await runCouncilCommand($, e.args, (e.origin as typeof e.origin | undefined)?.kind ?? '') })).catch((_$, e, next) => next(e))
+
+  // At a terminal `session.stop` comes only while a turn runs: between two items the key itself tells. Not awaited: a key must not wait.
+  on('ui.key', { component: 'Prompt', key: 'escape' }, ($, e, next) => {
+    void noteNightStop($)
+
+    return next(e)
+  })
+
+  // Another conversation is bound, or this one is rewound, which would put items that were sent back in the queue as waiting.
+  on('session.load', async ($, e, next) => {
+    await noteNightLoad($)
 
     return next(e)
   }).catch((_$, e, next) => next(e))
 
   on('session.stop', async ($, e, next) => {
+    await noteNightStop($)
     const now = await $.clock.now()
     await setResume($, r => ({ ...notAsking(r), lastTurnAt: r.lastPrompt === '' ? r.lastTurnAt : now }))
 
@@ -618,6 +611,7 @@ export const register: Register = (on, options) => {
   on('classic.PermissionRequest', async ($, e, next) => {
     const now = await $.clock.now()
     await setResume($, r => ({ ...r, isAsking: true, askingTool: e.tool_name, askingSince: now }))
+    await noteNightAsk($)
 
     return next(e)
   }).catch((_$, e, next) => next(e))
@@ -637,6 +631,8 @@ export const register: Register = (on, options) => {
   }).catch((_$, e, next) => next(e))
 
   on('command.run', { command: 'task-progress-plan' }, async ($, e) => ({ text: await setPlan($, e.args) })).catch((_$, e, next) => next(e))
+
+  on('command.run', { command: NIGHT_COMMAND }, async ($, e) => ({ text: await runNight($, e.args, e.origin) })).catch(() => ({ text: `Lệnh ca đêm bị lỗi. Gõ /${NIGHT_COMMAND} stop để chắc chắn không có gì chạy.` }))
 
   on('tool.call', { tool: PROGRESS_TOOL }, async ($, e) => {
     if (e.agentId !== undefined) return { result: 'Noted. The pane shows the main session list only.' }
