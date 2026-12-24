@@ -13,7 +13,7 @@ export const COLORS = {
   warn: '#f2806f',
 } as const
 
-/** What lies behind a figure that has no row for its bar: the bar's filled part, that of a hot one, and the rest. */
+/** The bar behind a figure: the bar's filled part, that of a hot one, and the rest. */
 export const FILLS = { full: '#3f4d66', hot: '#653632', rest: '#232c3a' } as const
 
 export type Tone = 'text' | 'muted' | 'dim' | 'lamp' | 'warn'

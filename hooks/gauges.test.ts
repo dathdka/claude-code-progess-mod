@@ -1,10 +1,10 @@
 import { expect, test } from 'claude-code/testing'
 
-import { contextAlarm, freshLimitAlerts, limitName, quotaRows, readingsFromUsage, resetText } from './gauges'
+import { contextAlarm, freshLimitAlerts, limitName, quotaRow, readingsFromUsage, resetNote, resetText } from './gauges'
 
 const NOW = 1_700_000_000_000
 const MINUTE = 60_000
-const texts = (rows: ReturnType<typeof quotaRows>): string[] => rows.map(row => row.map(s => s.text).join(''))
+const textOf = (row: ReturnType<typeof quotaRow>): string => row.map(s => s.text).join('')
 
 test('context comes from percent, else from tokens over window, rounded and clamped', () => {
   expect(readingsFromUsage({ context: { tokens: 1, window: 1, percent: 62.4 }, rateLimits: [] }).context).toBe(62)
@@ -40,28 +40,44 @@ test('only five_hour and seven_day limits are kept, once each, in that order', (
 
 const limit = (kind: 'five_hour' | 'seven_day', percent: number, resetsAt?: string) => ({ kind, percent, resetsAt })
 
-test('each reading has a column with its name, its figure and a bar, and the columns fill the width', () => {
-  const rows = quotaRows({ context: 50, limits: [limit('five_hour', 25), limit('seven_day', 0)] }, NOW, 40)
-  const bar = '━'.repeat(12)
-  expect(texts(rows)).toEqual(['Context  50%  5 giờ    25%  7 ngày    0%', `${bar}  ${bar}  ${bar}`])
-  expect(rows[1]?.filter(s => s.tone === 'muted' && s.text.includes('━')).map(s => s.text.length)).toEqual([6, 3])
+const filledCells = (row: ReturnType<typeof quotaRow>, fill: string | undefined): number => row.filter(s => s.fill === fill).reduce((sum, s) => sum + s.text.length, 0)
+
+test('each reading has a column with its name and figure, its bar behind them, and the columns fill the width', () => {
+  const row = quotaRow({ context: 50, limits: [limit('five_hour', 25), limit('seven_day', 0)] }, 40)
+  expect(textOf(row)).toBe('Context  50%  5 giờ    25%  7 ngày    0%')
+  // columns of 12 cells: 50%, 25% and none of them, and the two gaps are bare
+  expect([filledCells(row, 'full'), filledCells(row, 'rest'), filledCells(row, undefined)]).toEqual([9, 27, 4])
 })
 
-test('a reading that is missing leaves its room to the others, and none at all gives no rows', () => {
-  expect(texts(quotaRows({ context: undefined, limits: [limit('five_hour', 31)] }, NOW, 20))[0]).toBe('5 giờ            31%')
-  expect(quotaRows({ context: undefined, limits: [] }, NOW, 40)).toEqual([])
+test('a context not known yet keeps its column, so the others stay in place; no reading at all gives no row', () => {
+  const limits = [limit('five_hour', 1), limit('seven_day', 72)]
+  const [known, unknown] = [quotaRow({ context: 11, limits }, 50), quotaRow({ context: undefined, limits }, 50)].map(textOf)
+  expect(unknown?.startsWith('Context')).toBe(true)
+  expect(unknown?.slice(0, 16).trimEnd().endsWith('–')).toBe(true)
+  expect(unknown?.slice(16)).toBe(known?.slice(16))
+  expect(quotaRow({ context: undefined, limits: [] }, 40)).toEqual([])
 })
 
-test('a figure at 80% or more takes the warning tone, a limit also shows when it resets', () => {
-  const figureTone = (percent: number) => quotaRows({ context: percent, limits: [] }, NOW, 40)[0]?.at(-1)?.tone
-  expect(figureTone(79)).toBe('text')
-  expect(figureTone(80)).toBe('warn')
-  const barTone = (percent: number) => quotaRows({ context: percent, limits: [] }, NOW, 40)[1]?.[0]?.tone
-  expect([barTone(79), barTone(80)]).toEqual(['muted', 'warn'])
+test('a pane with room for one column gives it to a window rather than to an unknown context', () => {
+  expect(textOf(quotaRow({ context: undefined, limits: [limit('five_hour', 31)] }, 20))).toBe('5 giờ            31%')
+})
 
-  const resetsAt = new Date(NOW + 130 * MINUTE).toISOString()
-  expect(texts(quotaRows({ context: 10, limits: [limit('five_hour', 85, resetsAt)] }, NOW, 40))[2]).toBe(`${' '.repeat(29)}reset 2h10m`)
-  expect(quotaRows({ context: 10, limits: [limit('five_hour', 79, resetsAt)] }, NOW, 40).length).toBe(2)
+test('a figure at 80% or more takes the warning tone, and so does its bar', () => {
+  const last = (percent: number) => quotaRow({ context: percent, limits: [] }, 40).at(-1)?.tone
+  expect([last(79), last(80)]).toEqual(['text', 'warn'])
+  const fills = (percent: number) => quotaRow({ context: percent, limits: [] }, 40)[0]?.fill
+  expect([fills(79), fills(80)]).toEqual(['full', 'hot'])
+})
+
+test('the title says when a hot window resets: both when they fit, else the one that resets first', () => {
+  const at = (minutes: number) => new Date(NOW + minutes * MINUTE).toISOString()
+  const both = [limit('five_hour', 85, at(130)), limit('seven_day', 91, at(40))]
+  expect(resetNote([limit('five_hour', 79, at(130))], NOW, 60, '')).toBe('')
+  expect(resetNote([limit('five_hour', 85)], NOW, 60, '')).toBe('')
+  expect(resetNote([limit('five_hour', 85, at(130))], NOW, 60, 'B')).toBe('B 5 giờ reset 2h10m')
+  expect(resetNote(both, NOW, 60, '')).toBe('5 giờ reset 2h10m, 7 ngày reset 40m')
+  expect(resetNote(both, NOW, 20, '')).toBe('7 ngày reset 40m')
+  expect(resetNote(both, NOW, 10, '')).toBe('')
 })
 
 test('reset text counts up to whole minutes and ignores a missing, junk or past time', () => {
@@ -106,13 +122,11 @@ test('a limit alert fires once per window, again for a later window or after a d
   expect(freshLimitAlerts(new Map(), [at(89)]).fresh).toEqual([])
 })
 
-test('a narrow pane drops the last columns, never the first, and no row is wider than the pane', () => {
-  const resetsAt = new Date(NOW + 7000 * MINUTE).toISOString()
-  const readings = { context: 100, limits: [limit('five_hour', 100, resetsAt), limit('seven_day', 100, resetsAt)] }
-  const names = (width: number) => ['Context', '5 giờ', '7 ngày'].filter(n => texts(quotaRows(readings, NOW, width))[0]?.includes(n))
+test('a narrow pane drops the last columns, never the first, and the row is as wide as the pane', () => {
+  const readings = { context: 100, limits: [limit('five_hour', 100), limit('seven_day', 100)] }
+  const names = (width: number) => ['Context', '5 giờ', '7 ngày'].filter(n => textOf(quotaRow(readings, width)).includes(n))
   expect(names(40)).toEqual(['Context', '5 giờ', '7 ngày'])
   expect(names(39)).toEqual(['Context', '5 giờ'])
   expect(names(25)).toEqual(['Context'])
-  for (let width = 12; width < 100; width += 1) for (const row of texts(quotaRows(readings, NOW, width))) expect(row.length).toBeLessThanOrEqual(width)
-  for (const width of [26, 41, 56, 92]) expect(texts(quotaRows(readings, NOW, width)).slice(0, 2).map(r => r.length)).toEqual([width, width])
+  for (let width = 12; width < 100; width += 1) expect(textOf(quotaRow(readings, width)).length).toBe(width)
 })

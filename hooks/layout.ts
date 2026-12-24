@@ -8,6 +8,8 @@ export const INFO_ROWS = 15
 export const DEFAULT_BODY_ROWS = 40
 /** Rows around the list that are always drawn: the header line and the bar under it, a blank row on each side of the two, the automation level with a blank row above it, and the bottom margin. */
 export const CHROME_ROWS = 7
+/** The list's rows below which the quota, the advice at the top and the return card are left out. */
+export const MIN_LIST_ROWS = 4
 
 export type SceneLayout = { columns: number; rows: number; firstRow: number }
 
@@ -39,13 +41,13 @@ const LIST_ROWS_KEPT = 6
 export const BOARD_ROWS_KEPT = 14
 
 /** The rows of each titled part, its title not counted; a part of 0 rows is not drawn. The first three are the other sessions, one block under the list. */
-export type PartRows = { waiting: number; busy: number; finished: number; watches: number; repos: number; quota: number }
+export type PartRows = { waiting: number; busy: number; finished: number; watches: number; repos: number }
 export type RowShares = PartRows & { gap: number; tasks: number }
 
 /** The rows all parts take: each its title and rows, one blank row between two session groups, `gap` above them and above each other part. */
-function heightOf({ waiting, busy, finished, watches, repos, quota, gap }: PartRows & { gap: number }): number {
+function heightOf({ waiting, busy, finished, watches, repos, gap }: PartRows & { gap: number }): number {
   const groups = [waiting, busy, finished].filter(rows => rows > 0)
-  const below = [watches, repos, quota].filter(rows => rows > 0)
+  const below = [watches, repos].filter(rows => rows > 0)
   const titled = [...groups, ...below].reduce((sum, rows) => sum + rows + 1, 0)
 
   return titled + Math.max(0, groups.length - 1) + (groups.length > 0 ? gap : 0) + below.length * gap
@@ -55,21 +57,20 @@ function heightOf({ waiting, busy, finished, watches, repos, quota, gap }: PartR
 const below = (count: number): number[] => Array.from({ length: count }, (_, i) => count - 1 - i)
 
 /**
- * Who gets the `room` rows left by the scene and the header. The list keeps its first `kept` rows: when it lacks them the gaps close,
- * then the finished sessions go, the quota and the repositories lose rows from the bottom, and the watches, the busy sessions and
+ * Who gets the `room` rows left by the scene, the header and the quota, which has its rows whatever else there is. The list keeps its first `kept` rows: when it lacks them the gaps close,
+ * then the finished sessions go, the repositories lose rows from the bottom, and the watches, the busy sessions and
  * those that wait for the user go last. The list gets every row left over.
  */
 export function shareRows(room: number, wanted: PartRows & { tasks: number }, kept = LIST_ROWS_KEPT): RowShares {
   const { tasks, ...parts } = wanted
   const need = Math.max(1, Math.min(tasks, kept))
   const tight = { ...parts, gap: TIGHT_GAP }
-  const bare = { ...tight, finished: 0, quota: 0, repos: 0 }
+  const bare = { ...tight, finished: 0, repos: 0 }
   const none = { ...bare, watches: 0, busy: 0, waiting: 0 }
   const tries = [
     { ...parts, gap: ROOMY_GAP },
     tight,
     { ...tight, finished: 0 },
-    ...below(parts.quota).map(quota => ({ ...tight, finished: 0, quota })),
     ...below(parts.repos).map(repos => ({ ...bare, repos })),
     { ...bare, watches: 0 },
     { ...bare, watches: 0, busy: 0 },

@@ -88,7 +88,7 @@ async function refreshSessions($: EngineInterface): Promise<void> {
   isPolling = true
   try {
     if (await hasSessionIdChanged($)) await publishNow($)
-    const known = await readQuotas($, accounts)
+    const known = await readQuotas($, accounts, await read($, quotas))
     await update($, quotas, () => known)
     const rows = await pollSessions($, accounts)
     if (rows === undefined) return

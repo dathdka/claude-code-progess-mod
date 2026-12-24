@@ -1,6 +1,6 @@
 {
   "name": "task-progress",
-  "version": "0.23.0",
+  "version": "0.23.1",
   "description": "Pane tracking the session's todo/task list with a progress bar and a citadel scene whose windows light as tasks finish",
   "types": "./types/index.d.ts",
   "userConfig": {

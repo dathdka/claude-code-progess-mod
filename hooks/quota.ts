@@ -1,10 +1,13 @@
 import type { AccountQuota, Limit } from '../types'
 import { WARN_PERCENT, columnName, readingsFromUsage, resetText } from './gauges'
+import { CHROME_ROWS, MIN_LIST_ROWS } from './layout'
 import { formatDuration } from './progress'
 import { GAP } from './style'
 import type { Segment } from './style'
 
 const QUOTA_VERSION = 1
+/** The section's title and the blank row above it. */
+export const QUOTA_FRAME_ROWS = 2
 /** The longest window: a reading older than this says nothing about any window. */
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 
@@ -52,35 +55,9 @@ export function otherQuotaRows(quotas: readonly AccountQuota[], now: number, wid
     })
 }
 
-/** The figures with their bars behind them, for a pane without a row for the bars. */
-export function barsBehind(figures: readonly Segment[], bars: readonly Segment[]): Segment[] {
-  const cells = bars.flatMap(({ text, tone }) => [...text].map(c => (c === ' ' ? undefined : tone === 'track' ? ('rest' as const) : tone === 'warn' ? ('hot' as const) : ('full' as const))))
-  let at = 0
-
-  return figures.flatMap(({ text, tone }) => {
-    const pieces: Segment[] = []
-    for (const char of text) {
-      const fill = cells[at]
-      at += 1
-      const last = pieces.at(-1)
-      if (last !== undefined && last.fill === fill) pieces[pieces.length - 1] = { ...last, text: last.text + char }
-      // a name on the filled part is as light as the figure, or it could not be read
-      else pieces.push({ text: char, tone: fill === 'full' || fill === 'hot' ? (tone === 'muted' ? 'text' : tone) : tone, ...(fill === undefined ? {} : { fill }) })
-    }
-
-    return pieces
-  })
-}
-
-/** The quota rows a short pane keeps: the bars move behind the figures first, then the reset times go, then the other accounts, the own figures last. */
-export function fitQuota(own: readonly Segment[][], others: readonly Segment[][], rows: number): Segment[][] {
-  const all = [...own, ...others]
-  if (rows >= all.length) return all
-  const [figures, bars, resets] = own
-  const first = figures === undefined ? [] : [bars === undefined ? figures : barsBehind(figures, bars)]
-  const withResets = [...first, ...(resets === undefined ? [] : [resets]), ...others]
-
-  return rows >= withResets.length ? withResets : [...first, ...others].slice(0, Math.max(0, rows))
+/** The rows of the section for a pane of `bodyRows`. They depend on nothing else the pane shows, so the section never comes and goes: only a pane too low for it and a short list loses the other accounts, then the own figures. */
+export function quotaRowsFor(rows: readonly Segment[][], bodyRows: number): Segment[][] {
+  return rows.slice(0, Math.max(0, bodyRows - CHROME_ROWS - MIN_LIST_ROWS - QUOTA_FRAME_ROWS))
 }
 
 /** The windows to draw for the session's own account: what any of its sessions reported last, else this session's own reading. */
