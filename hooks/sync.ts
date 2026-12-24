@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 
-import type { AccountQuota, Item, Limit, Resume, SessionRow } from '../types'
+import type { AccountQuota, EditedFile, Item, Limit, Resume, SessionRow } from '../types'
 import { labelOf, withOwnDir } from './accounts'
 import type { Account } from './accounts'
 import { buildRows } from './overview'
@@ -73,12 +73,12 @@ async function secureDirectory($: EngineInterface, dir: string): Promise<void> {
 }
 
 /** Writes this session's progress where the other sessions' panes look for it. */
-export async function publishProgress($: EngineInterface, items: ReadonlyArray<Item>, resume: Resume = EMPTY_RESUME): Promise<void> {
+export async function publishProgress($: EngineInterface, items: ReadonlyArray<Item>, resume: Resume = EMPTY_RESUME, files: readonly EditedFile[] = []): Promise<void> {
   try {
     const id = await $.session.id()
     lastPublishedId = id
     const root = await configDir($)
-    await $.fs.write(recordPath(root, id), JSON.stringify(progressRecord(id, items, await $.clock.now(), resume)))
+    await $.fs.write(recordPath(root, id), JSON.stringify(progressRecord(id, items, await $.clock.now(), resume, files)))
     await secureDirectory($, `${root}/${PROGRESS_DIR}`)
   } catch (error) {
     await logOnce($, 'could not publish progress', error)

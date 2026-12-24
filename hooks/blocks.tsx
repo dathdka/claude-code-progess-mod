@@ -9,6 +9,7 @@ import { LENS_ROWS } from './lens'
 import type { Card } from './lens'
 import { repoLine, repoName } from './repos'
 import type { SessionLine } from './sessiongroups'
+import type { MapRow } from './territorymap'
 import { COLORS, FILLS, ruleBetween } from './style'
 import type { PaneLine, Segment, Tone } from './style'
 
@@ -46,6 +47,19 @@ function segmentLine(ui: Ui, row: readonly Segment[]) {
       ))}
     </Text>
   )
+}
+
+/** The land map's rows: each piece in its own colours. */
+export function mapLines(ui: Ui, rows: ReadonlyArray<MapRow>) {
+  const { Text } = ui
+
+  return rows.map(row => (
+    <Text wrap="truncate-end">
+      {row.map(s => (
+        <Text bold={s.isBold === true} color={s.color} {...(s.background === undefined ? {} : { backgroundColor: s.background })}>{s.text}</Text>
+      ))}
+    </Text>
+  ))
 }
 
 /** A row that shows the card of what it tells of while the pointer is on it: nothing is asked of the mod, the terminal does it. */
@@ -158,16 +172,24 @@ export function section(ui: Ui, { title, right, rightTone, lines }: Section, gap
 }
 
 /** The list's rows; a row that names a plan phase is a button that opens the phase. */
-export function listLines(ui: Ui, lines: readonly PaneLine[], openPhase: (index: number) => unknown = () => undefined) {
+export function listLines(ui: Ui, lines: readonly PaneLine[], openPhase: (index: number) => unknown = () => undefined, onAct: (act: string) => unknown = () => undefined) {
   const { Button, Text } = ui
 
   return lines.map(line => {
-    const { phase } = line
+    const { phase, act } = line
     const text = (
       <Text bold={line.isBold} color={COLORS[line.tone]} wrap="truncate-end">
         {line.text}
       </Text>
     )
+
+    if (act !== undefined) {
+      return (
+        <Button key={`council-${act}`} plain label={line.text} onPress={() => onAct(act)}>
+          {text}
+        </Button>
+      )
+    }
 
     return phase === undefined ? (
       text

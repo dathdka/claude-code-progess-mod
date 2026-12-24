@@ -1,11 +1,15 @@
 import { atom, read } from 'claude-code'
 import type { EngineInterface, RenderInput } from 'claude-code'
 
-import type { AccountQuota, Activity, Autonomy, Board, GaugeState, Item, Plan, PlanView, Repo, SessionRow, Watch } from '../types'
+import type { AccountQuota, Activity, Autonomy, Board, Council, GaugeState, Item, OwnEdit, Plan, PlanView, ProdRun, Repo, SessionRow, Watch } from '../types'
 import { EMPTY_ACTIVITY, agentsText } from './activity'
 import { setLevel } from './auto'
 import { LEVELS, NO_AUTONOMY } from './autonomy'
-import { flowRows, lensCard, levelRow, nextRows, listLines, repoLines, section, segmentLines, sessionLines } from './blocks'
+import { replayNow } from './chronicle'
+import { CHRONICLE_ROWS, chronicleButtons, chronicleCaption, hasButtonRoom } from './chronicleview'
+import { pressCouncil } from './council'
+import { withCouncil } from './councilview'
+import { flowRows, lensCard, levelRow, mapLines, nextRows, listLines, repoLines, section, segmentLines, sessionLines } from './blocks'
 import { noteDrawn, returnCard } from './away'
 import { DEFAULT_COLUMNS, PANE, SIDE_PADDING, STALE_CALLS } from './constants'
 import { flowLines, flowNote, openingLines } from './flow'
@@ -15,13 +19,15 @@ import { hasFlow, pressAct, pressTask } from './flowstate'
 import { watchRows } from './follow'
 import { quotaRow, resetNote } from './gauges'
 import { summarize } from './helpers'
-import { BOARD_ROWS_KEPT, CHROME_ROWS, DEFAULT_BODY_ROWS, MAX_SCENE_COLUMNS, MIN_LIST_ROWS, litWindows, shareRows } from './layout'
+import { ALERT_ROWS, BOARD_ROWS_KEPT, CHROME_ROWS, DEFAULT_BODY_ROWS, MAX_SCENE_COLUMNS, MIN_LIST_ROWS, alertRoom, litWindows, shareRows } from './layout'
 import type { PartRows, RowShares } from './layout'
 import { NEXT_ROWS, nextLines, nextUp } from './next'
 import type { NextTarget, NextUp } from './next'
+import { nightBlock } from './nightview'
 import { currentPhase, mergePlans, phaseDoneCount } from './plan'
 import { appliedPlans, openPhase, showView } from './planstate'
 import { planLines, shownFocus } from './planview'
+import { prodText } from './prodgate'
 import { timingText } from './progress'
 import { QUOTA_FRAME_ROWS, otherQuotaRows, ownLimits, quotaRowsFor } from './quota'
 import { visibleRepos } from './repos'
@@ -34,12 +40,17 @@ import { COLORS, GAP, barParts, truncate } from './style'
 import type { PaneLine } from './style'
 import { taskListLines } from './tasklist'
 import { fillTell } from './tell'
+import { alarmLine, sharedClashes } from './territory'
+import { mapRows } from './territorymap'
+import type { MapRow } from './territorymap'
+import { askProof, readTestimony, witnessRows } from './testify'
 import { WINDOWS } from './world'
 
 const activity = atom({ plugin: 'task-progress', key: 'activity' } as const, EMPTY_ACTIVITY as Activity)
 const finishedAt = atom({ plugin: 'task-progress', key: 'finishedAt' } as const, 0)
 const gauges = atom({ plugin: 'task-progress', key: 'gauges' } as const, null as GaugeState | null)
 const idleCalls = atom({ plugin: 'task-progress', key: 'idleCalls' } as const, 0)
+const prod = atom({ plugin: 'task-progress', key: 'prod' } as const, [] as ProdRun[])
 const quotas = atom({ plugin: 'task-progress', key: 'quotas' } as const, [] as AccountQuota[])
 const repos = atom({ plugin: 'task-progress', key: 'repos' } as const, [] as Repo[])
 const sessions = atom({ plugin: 'task-progress', key: 'sessions' } as const, [] as SessionRow[])
@@ -48,13 +59,17 @@ const tasks = atom({ plugin: 'task-progress', key: 'tasks' } as const, [] as Ite
 const todos = atom({ plugin: 'task-progress', key: 'todos' } as const, [] as Item[])
 const autonomy = atom({ plugin: 'task-progress', key: 'autonomy' } as const, NO_AUTONOMY as Autonomy)
 const watches = atom({ plugin: 'task-progress', key: 'watches' } as const, [] as Watch[])
+const councilAtom = atom({ plugin: 'task-progress', key: 'council' } as const, null as Council | null)
 const boardAtom = atom({ plugin: 'task-progress', key: 'board' } as const, null as Board | null)
 const openTask = atom({ plugin: 'task-progress', key: 'openTask' } as const, '')
+const editsAtom = atom({ plugin: 'task-progress', key: 'edits' } as const, [] as OwnEdit[])
 const viewAtom = atom({ plugin: 'task-progress', key: 'planView' } as const, { view: 'todo', focus: null, pressedAt: 0 } as PlanView)
 
 /** Cells between two tabs. */
 const TAB_GAP = 3
-const TAB_LABELS: Readonly<Record<PlanView['view'], string>> = { todo: 'Việc', flow: 'Luồng', plan: 'Plan' }
+const TAB_LABELS: Readonly<Record<PlanView['view'], string>> = { todo: 'Việc', flow: 'Luồng', plan: 'Plan', land: 'Đất' }
+/** Below this width four tabs stand one cell apart, so the status keeps some room. */
+const NARROW_TABS = 40
 const NO_TASKS: readonly PaneLine[] = [
   { text: 'Chưa có việc nào.', tone: 'text', isBold: false },
   { text: 'Claude lập kế hoạch thì việc hiện ở đây.', tone: 'dim', isBold: false },
@@ -62,7 +77,7 @@ const NO_TASKS: readonly PaneLine[] = [
 
 type Ui = ReturnType<EngineInterface['ui']['resolve']>
 /** One view's content: the header's count and note, and its rows for a number of them: plain lines, or the board's with tasks and buttons to press. */
-type View = { id: PlanView['view']; done: number; total: number; note: string; isWarning: boolean } & ({ kind: 'list'; draw: (rows: number) => PaneLine[] } | { kind: 'flow'; lines: FlowLine[] })
+type View = { id: PlanView['view']; done: number; total: number; note: string; isWarning: boolean } & ({ kind: 'list'; draw: (rows: number) => PaneLine[]; kept?: number } | { kind: 'flow'; lines: FlowLine[] } | { kind: 'map'; draw: (rows: number) => MapRow[] })
 
 /** What a session shows before its first task: the news and the stuck tasks, or a line that says what will stand here. */
 function emptyView(board: Board | null, now: number, width: number): View {
@@ -101,27 +116,42 @@ async function flowView($: EngineInterface, now: number, width: number): Promise
   return { id: 'flow', done: 0, total: 0, note: text, isWarning, kind: 'flow', lines: flowLines(board, open, now, width) }
 }
 
-function planView(plan: Plan, view: PlanView, now: number, width: number): View {
+/** The followed plan with the council under it; without one, the last council alone, so a plan given by path has a place to answer. */
+function planView(plan: Plan | null, council: Council | null, followed: readonly string[], view: PlanView, now: number, width: number): View {
+  const head = { id: 'plan' as const, isWarning: false, kind: 'list' as const }
+  if (plan === null) return { ...head, done: 0, total: 0, note: council?.path.split('/').at(-1) ?? '', kept: BOARD_ROWS_KEPT, draw: withCouncil(() => [], council, false, width) }
   const current = currentPhase(plan)
   const focus = shownFocus(view.focus, view.pressedAt, now, current, plan.phases.length)
 
   return {
-    id: 'plan',
+    ...head,
     done: plan.phases.reduce((sum, p) => sum + phaseDoneCount(p), 0),
     total: plan.phases.reduce((sum, p) => sum + p.tasks.length, 0),
     note: plan.title,
-    isWarning: false,
-    kind: 'list',
-    draw: rows => planLines(plan, focus, current, rows, width),
+    kept: council === null ? undefined : BOARD_ROWS_KEPT,
+    draw: withCouncil(rows => planLines(plan, focus, current, rows, width), council, council !== null && !followed.includes(council.path), width),
   }
+}
+
+/** The map of what this session edited; there is none before the first edit. */
+async function landViews($: EngineInterface, now: number, width: number): Promise<View[]> {
+  const edits = await read($, editsAtom)
+  if (edits.length === 0) return []
+  const input = { edits, repos: (await read($, repos)).map(r => r.root), clashes: sharedClashes(edits, await read($, sessions), now), now }
+  const note = `${edits.length} tệp đã sửa`
+
+  return [{ id: 'land', done: 0, total: 0, note, isWarning: false, kind: 'map', draw: rows => mapRows(input, rows, width) }]
 }
 
 /** The views there are, the task list always first. */
 async function viewsOf($: EngineInterface, items: readonly Item[], now: number, width: number): Promise<View[]> {
-  const plan = mergePlans(await appliedPlans($))
+  const tracked = await appliedPlans($)
+  const plan = mergePlans(tracked)
+  const council = await read($, councilAtom)
   const flow = hasFlow() ? [await flowView($, now, width)] : []
+  const shown = plan === null && council === null ? [] : [planView(plan, council, tracked.map(t => t.path), await read($, viewAtom), now, width)]
 
-  return [await taskView($, items, now, width), ...flow, ...(plan === null ? [] : [planView(plan, await read($, viewAtom), now, width)])]
+  return [await taskView($, items, now, width), ...flow, ...shown, ...(await landViews($, now, width))]
 }
 
 /** The open view's count and note, in at most `width` cells; the note is cut, never the count. */
@@ -142,7 +172,8 @@ function statusText(ui: Ui, open: View, width: number) {
 /** The line above the bar: a tab per view (the name alone when there is one view), and the open view's status at the right edge. */
 function headerRow($: EngineInterface, ui: Ui, views: readonly View[], open: View, width: number) {
   const { Box, Button, Text } = ui
-  const tabsWidth = views.reduce((sum, v) => sum + TAB_LABELS[v.id].length + TAB_GAP, -TAB_GAP)
+  const gap = views.length > 3 && width < NARROW_TABS ? 1 : TAB_GAP
+  const tabsWidth = views.reduce((sum, v) => sum + TAB_LABELS[v.id].length + gap, -gap)
   const label = (v: View) => (
     <Text bold={v.id === open.id} color={v.id === open.id ? COLORS.lamp : COLORS.dim}>
       {TAB_LABELS[v.id]}
@@ -151,7 +182,7 @@ function headerRow($: EngineInterface, ui: Ui, views: readonly View[], open: Vie
 
   return (
     <Box width={width} justifyContent="space-between" flexShrink={0}>
-      <Box gap={TAB_GAP} flexShrink={0}>
+      <Box gap={gap} flexShrink={0}>
         {views.length === 1
           ? label(open)
           : views.map(v => (
@@ -246,6 +277,20 @@ function foeRow(ui: Ui, scene: Awaited<ReturnType<typeof drawScene>>, inner: num
   )
 }
 
+/** The production warning, in the same blank row: it wins over the foe's name, and stands also when there is no painting. */
+function prodRow(ui: Ui, text: string | undefined, top: number, inner: number) {
+  if (text === undefined) return null
+  const { Box, Text } = ui
+
+  return (
+    <Box position="absolute" top={top} left={SIDE_PADDING} width={inner} justifyContent="center">
+      <Text bold color={COLORS.warn} wrap="truncate-end">
+        {truncate(text, inner)}
+      </Text>
+    </Box>
+  )
+}
+
 /** A press on the advice: the session's message goes into the prompt box, the task opens on the board. Nothing is sent. */
 async function openAdvice($: EngineInterface, target: NextTarget, rows: readonly SessionRow[]): Promise<void> {
   if (target.kind === 'session') return fillTell($, target.row, rows)
@@ -255,10 +300,46 @@ async function openAdvice($: EngineInterface, target: NextTarget, rows: readonly
 
 /** The rows of each part. The board scrolls, so what stands around it must not depend on how many rows it has: opening a task would move it. The opening screen opens nothing in place and keeps no more rows than it has. */
 function shareFor(open: View, room: number, wanted: PartRows): RowShares {
-  if (open.kind === 'list') return shareRows(room, { ...wanted, tasks: open.draw(Number.MAX_SAFE_INTEGER).length })
+  if (open.kind === 'list') return shareRows(room, { ...wanted, tasks: open.draw(Number.MAX_SAFE_INTEGER).length }, open.kept)
+  if (open.kind === 'map') {
+    const rows = open.draw(Number.MAX_SAFE_INTEGER).length
+
+    return shareRows(room, { ...wanted, tasks: rows }, rows)
+  }
   const kept = open.id === 'flow' ? BOARD_ROWS_KEPT : Math.min(BOARD_ROWS_KEPT, open.lines.length)
 
   return shareRows(room, { ...wanted, tasks: kept }, kept)
+}
+
+/** What needs a look before the list: a file of this session that another one edited too, and claims of the last answer that nothing bears out. */
+async function alertRows($: EngineInterface, ui: Ui, now: number, width: number) {
+  const { Button } = ui
+  const line = alarmLine(sharedClashes(await read($, editsAtom), await read($, sessions), now), now, width)
+  const crosses = witnessRows((await readTestimony($)).crosses, width).map(({ claim, cells }, i) => (
+    <Button key={`claim-${i}`} plain label={claim.text} onPress={() => askProof($, claim)}>
+      {segmentLines(ui, [cells])}
+    </Button>
+  ))
+
+  return [...(line === undefined ? [] : listLines(ui, [line])), ...crosses]
+}
+
+/** The open view's rows in the `rows` it got. */
+function viewBody($: EngineInterface, ui: Ui, open: View, rows: number, surface: RenderInput<'Pane'>['surface']) {
+  const { Box } = ui
+  if (open.kind === 'flow') {
+    return (
+      <Box flexDirection="column" flexGrow={1} marginTop={1} overflowY="scroll">
+        {flowRows(ui, open.lines, key => pressTask($, key, open.id === 'flow', PANE), (act, key) => pressAct($, act, key, surface))}
+      </Box>
+    )
+  }
+
+  return (
+    <Box flexDirection="column" flexGrow={1} marginTop={1}>
+      {open.kind === 'list' ? listLines(ui, open.draw(rows), index => openPhase($, index), act => pressCouncil($, act)) : mapLines(ui, open.draw(rows))}
+    </Box>
+  )
 }
 
 /** The pane's drawing: the scene, what to do next, the tabs over a thin bar, the return card, the open view's list, the other sessions in groups, what is under watch, the repositories, the quota and the automation level. */
@@ -279,18 +360,28 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
   const { done, total } = summarize(items)
   const quota = await quotaOf($, now, inner, bodyRows)
   const restRows = bodyRows - quota.rows
-  const scene = await drawScene($, e, available, restRows, litWindows(done, total, WINDOWS.length), now)
+  const replay = await replayNow($, now)
+  const scene = await drawScene($, e, available, restRows, replay.step?.lit ?? litWindows(done, total, WINDOWS.length), now)
   const freeRows = restRows - scene.rows - CHROME_ROWS
-  const advice = await adviceOf($, now, freeRows)
+  const waiting = open.id === 'todo' ? await alertRows($, ui, now, inner) : []
+  // an alert, and the button that stops a replay, come before the advice and the night shift
+  const keptRows = (waiting.length > 0 ? ALERT_ROWS : 0) + (replay.state === 'idle' ? 0 : CHRONICLE_ROWS)
+  const advice = await adviceOf($, now, freeRows - keptRows)
   const parts = await partsOf($, ui, now, inner, advice?.target)
   const adviceRows = advice === undefined ? 0 : NEXT_ROWS + 1
   const card = open.id === 'todo' ? await returnCard($, now, inner) : []
-  const cardRows = card.length > 0 && freeRows - adviceRows - card.length - 1 >= MIN_LIST_ROWS ? card.length + 1 : 0
+  const night = open.id === 'todo' ? await nightBlock($, ui, now, inner, freeRows - adviceRows - keptRows) : { node: null, rows: 0 }
+  const cardRows = card.length > 0 && freeRows - adviceRows - night.rows - keptRows - card.length - 1 >= MIN_LIST_ROWS ? card.length + 1 : 0
   if (cardRows > 0) noteDrawn(now)
-  // the board has every session's task on it: the sessions beside it would only take its rows
-  const wanted = open.id === 'flow' ? { ...parts.wanted, waiting: 0, busy: 0, finished: 0 } : parts.wanted
-  const room = freeRows - adviceRows - cardRows
-  const share = shareFor(open, room, wanted)
+  const alerts = waiting.slice(0, alertRoom(freeRows - adviceRows - night.rows - cardRows - (replay.state === 'idle' ? 0 : CHRONICLE_ROWS)))
+  const alarmRows = alerts.length === 0 ? 0 : alerts.length + 1
+  // the board has every session's task on it, and the map wants its room: the sessions beside them would only take rows
+  const wanted = open.id === 'flow' || open.id === 'land' ? { ...parts.wanted, waiting: 0, busy: 0, finished: 0 } : parts.wanted
+  const room = freeRows - adviceRows - night.rows - cardRows - alarmRows
+  // the replay buttons: under the map, where the list is empty, and anywhere while a replay runs, so that it can be stopped
+  const isReplayView = replay.state !== 'idle' || open.id === 'land' || (open.id === 'todo' && items.length === 0)
+  const isReplayRow = isReplayView && hasButtonRoom(replay, r => shareFor(open, r, wanted), room)
+  const share = shareFor(open, room - (isReplayRow ? CHRONICLE_ROWS : 0), wanted)
   const { filled, rest } = barParts(open.total === 0 ? 0 : (open.done / open.total) * 100, inner)
 
   return (
@@ -303,27 +394,26 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
           <Text color={COLORS.lamp}>{filled}</Text>
           <Text color={COLORS.track}>{rest}</Text>
         </Text>
+        {alarmRows > 0 && (
+          <Box flexDirection="column" marginTop={1} flexShrink={0}>
+            {alerts}
+          </Box>
+        )}
         {cardRows > 0 && (
           <Box flexDirection="column" marginTop={1} flexShrink={0}>
             {segmentLines(ui, card)}
           </Box>
         )}
-        {open.kind === 'list' ? (
-          <Box flexDirection="column" flexGrow={1} marginTop={1}>
-            {listLines(ui, open.draw(share.tasks), index => openPhase($, index))}
-          </Box>
-        ) : (
-          <Box flexDirection="column" flexGrow={1} marginTop={1} overflowY="scroll">
-            {flowRows(ui, open.lines, key => pressTask($, key, open.id === 'flow', PANE), (act, key) => pressAct($, act, key, e.surface))}
-          </Box>
-        )}
+        {night.node}
+        {viewBody($, ui, open, share.tasks, e.surface)}
+        {isReplayRow && chronicleButtons($, ui, replay)}
         {groupsBlock($, ui, parts, share, inner)}
         {section(ui, { title: 'Đang theo dõi', right: '', rightTone: 'muted', lines: listLines(ui, parts.watched.slice(0, share.watches)) }, share.gap, inner)}
         {section(ui, { title: 'Repo', right: '', rightTone: 'muted', lines: parts.repoRows.slice(0, share.repos) }, share.gap, inner)}
         {section(ui, { title: QUOTA_TITLE, right: quota.note, rightTone: 'warn', lines: segmentLines(ui, quota.lines) }, 1, inner)}
         {levelRow(ui, LEVELS.map(l => l.id), (await read($, autonomy)).level, inner, level => setLevel($, level))}
       </Box>
-      {foeRow(ui, scene, inner)}
+      {prodRow(ui, prodText(await read($, prod), now), scene.rows, inner) ?? (replay.state === 'idle' ? foeRow(ui, scene, inner) : chronicleCaption(ui, replay, scene.rows, inner))}
       {advice !== undefined && (await lensCards($, ui, open, parts.rows, scene, now, inner))}
     </Box>
   )

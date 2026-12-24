@@ -79,3 +79,25 @@ export function shareRows(room: number, wanted: PartRows & { tasks: number }, ke
 
   return { ...fitting, tasks: Math.max(1, room - heightOf(fitting)) }
 }
+
+/** The most rows the night shift takes, and what it keeps of them in a low pane: its title and its buttons. */
+export const MAX_NIGHT_ROWS = 8
+const KEPT_NIGHT_ROWS = 2
+
+/** The rows the night shift may use out of `room`, the blank row above it not counted: the list keeps its shortest form, and in a low pane one row, so that a shift can always be seen and stopped. */
+export function nightRoom(room: number): number {
+  const spare = room - 1
+  const roomy = Math.min(MAX_NIGHT_ROWS, spare - MIN_LIST_ROWS)
+
+  return Math.max(0, roomy, Math.min(KEPT_NIGHT_ROWS, spare - 1))
+}
+
+/** What one alert takes with the blank row above it: kept free before the advice and the night shift take theirs. */
+export const ALERT_ROWS = 2
+
+/** The most alert rows above the list out of `room`, the blank row above them not counted: the list keeps its shortest form, and in a low pane one row, so that the first alert is always seen. */
+export function alertRoom(room: number): number {
+  const spare = room - 1
+
+  return Math.max(0, spare - MIN_LIST_ROWS, Math.min(1, spare - 1))
+}

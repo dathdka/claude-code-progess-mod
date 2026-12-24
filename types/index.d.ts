@@ -2,6 +2,11 @@ export type TaskStatus = 'pending' | 'in_progress' | 'completed'
 /** One task; `parent` names the part of the work it belongs to, when the list has parts. */
 export type Item = { id: string; label: string; status: TaskStatus; parent?: string }
 
+/** A file a session edited, and when last (ms since epoch). */
+export type EditedFile = { path: string; at: number }
+/** The same as this session keeps it: also how often. */
+export type OwnEdit = EditedFile & { count: number }
+
 /** What the pane knows about one other session: the registry's facts joined with its progress record. */
 export type SessionState = 'waiting' | 'busy' | 'other'
 export type SessionRow = {
@@ -26,6 +31,8 @@ export type SessionRow = {
   waitSince: number
   /** What a waiting session waits for, one line; '' when not waiting. */
   waitFor: string
+  /** The files it edited lately, when its record carries them. */
+  files?: readonly EditedFile[]
 }
 
 /** One quota window as the session usage reports it. */
@@ -60,7 +67,7 @@ export type TrackedPlan = { path: string; plan: Plan | null; lastTouchedAt: numb
 /** The plan files the session follows, in order of first touch, and whether the user pinned one by hand (touches then add none). */
 export type PlanState = { plans: TrackedPlan[]; isPinned: boolean }
 /** Which view the pane shows, which phase the user moved the focus to (null follows the current phase), and when. */
-export type PlanView = { view: 'todo' | 'flow' | 'plan'; focus: number | null; pressedAt: number }
+export type PlanView = { view: 'todo' | 'flow' | 'plan' | 'land'; focus: number | null; pressedAt: number }
 
 /** What this session publishes so another tab (or this one, after a while) can resume it: `asks` = the last answer ends with a question; `askingTool` = the tool whose permission dialog is open. */
 export type Resume = { lastPrompt: string; reply: string; next: string; asks: boolean; isAsking: boolean; askingTool: string; askingSince: number; lastTurnAt: number }
@@ -104,8 +111,45 @@ export type Foe = { key: string; name: string; done: number; total: number; befo
 /** The board as the script last printed it; `at` = when its sources were read, `problem` = the source that failed. */
 export type Board = { at: number; problem: string; tasks: FlowTask[]; todo: number; done: number; newsSince: string; news: FlowNews[]; built: Built[] }
 
+/** What the record of the session says of a claim Claude made. */
+export type ClaimVerdict = 'proven' | 'contradicted' | 'missing' | 'unclear'
+/** A claim of the last answer; `entry` = the number of the entry it rests on, 0 for none. */
+export type Claim = { text: string; verdict: ClaimVerdict; entry: number }
+/** What the witness found in the last answer: the claims it could not bear out, and how many it looked at; `isReading` while it does. */
+export type Testimony = { crosses: Claim[]; checked: number; isReading: boolean }
+/** The three seats of the plan council: what fails, what can go, how it runs. */
+export type CouncilRole = 'breaker' | 'minimalist' | 'operator'
+export type CouncilVote = 'go' | 'fix' | 'stop'
+export type CouncilSeverity = 'high' | 'medium' | 'low'
+export type CouncilPoint = { severity: CouncilSeverity; text: string; place: string }
+/** One member's seat: `agentId` is '' until its agent started; `why` says how a lost vote was lost. */
+export type CouncilMember = { role: CouncilRole; agentId: string; state: 'waiting' | 'voted' | 'lost'; vote: CouncilVote | null; points: CouncilPoint[]; why: string }
+/** The last council: the plan it read, when it was called, and its members. */
+export type Council = { path: string; startedAt: number; members: CouncilMember[] }
+/** One step of a replay of a day or a month: the time and its words, the windows lit, and the sums of the range up to then. */
+export type ChronicleStep = { t: number; label: string; lit: number; prompts: number; tools: number; edits: number; commits: number; tasks: number; tokens: number; agents: number }
+export type ChronicleRange = 'day' | 'month'
+/** The replay in the painting; `startedAt` is when the load or the play began, ms since epoch. */
+export type Chronicle = { state: 'idle' | 'loading' | 'playing'; range: ChronicleRange; steps: ChronicleStep[]; startedAt: number }
+/** A shell command on production: what it does there, never its words. `use` is the model's call id. */
+export type ProdRun = { id: string; use: string; action: 'write' | 'unknown' | 'read'; client: string; verb: string; startedAt: number; endedAt: number; hasRun: boolean }
+/** Where an item of the night queue stands: `sending` = handed to the engine, its turn not begun; `left` = its turn ended but Claude says part of it is not done; `unsent` = it never began. */
+export type NightState = 'waiting' | 'sending' | 'running' | 'done' | 'left' | 'stopped' | 'unsent'
+export type NightItem = { id: string; text: string; state: NightState; note: string }
+/** What a shift used: dollars as the session estimates them, and points of the two quota windows. */
+export type NightCost = { usd: number; five: number; seven: number }
+/** The queue of one session, kept with its conversation. `isRunning` only tells that a shift ran; the permission to run is in `NightRun`. `end` = how the last shift ended, until the user has seen it. */
+export type NightQueue = { owner: string; items: NightItem[]; isRunning: boolean; end: { why: string; cost: NightCost | null } | null }
+/** One figure of the running count: what was read last, and the sum so far. */
+export type NightMeter = { last: NightCost; sum: NightCost }
+/**
+ * The shift that runs in this process, never kept with the conversation, so it ends with the process. `turnId` = the main turn that runs,
+ * `nightTurnId` = the same when an item began it, `itemId` = the item in flight, `orphans` = items given up after they were sent.
+ */
+export type NightRun = { phase: '' | 'late' | 'on' | 'reset'; sent: number; itemId: string; claimedAt: number; turnId: string; nightTurnId: string; idleSince: number; until: number; block: string; blockedSince: number; background: string[]; orphans: string[]; meter: NightMeter | null }
+
 declare module 'claude-code' {
   interface PluginState {
-    'task-progress': { todos: Item[]; tasks: Item[]; startedAt: number; finishedAt: number; idleCalls: number; sessions: SessionRow[]; gauges: GaugeState | null; quotas: AccountQuota[]; activity: Activity; repos: Repo[]; plan: PlanState | null; planView: PlanView; resume: Resume; autonomy: Autonomy; wasRaised: boolean; watches: Watch[]; board: Board | null; openTask: string; givenName: string; away: Away; hovered: string; show: Show | null; omen: Omen; foe: Foe | null }
+    'task-progress': { testimony: Testimony; night: NightQueue; nightRun: NightRun; prod: ProdRun[]; chronicle: Chronicle; council: Council | null; councilIds: string[]; todos: Item[]; tasks: Item[]; startedAt: number; finishedAt: number; idleCalls: number; sessions: SessionRow[]; gauges: GaugeState | null; quotas: AccountQuota[]; activity: Activity; repos: Repo[]; plan: PlanState | null; planView: PlanView; resume: Resume; autonomy: Autonomy; wasRaised: boolean; watches: Watch[]; board: Board | null; openTask: string; givenName: string; away: Away; hovered: string; show: Show | null; omen: Omen; foe: Foe | null; edits: OwnEdit[] }
   }
 }

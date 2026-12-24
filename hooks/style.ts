@@ -13,12 +13,15 @@ export const COLORS = {
   warn: '#f2806f',
 } as const
 
+/** The folder tiles of the land map: one hue, the lamp's, from a little edited to the most. */
+export const LAND_SHADES = ['#3d3a30', '#66593a', '#a58f55', '#ebcb7a'] as const
+
 /** The bar behind a figure: the bar's filled part, that of a hot one, and the rest. */
 export const FILLS = { full: '#3f4d66', hot: '#653632', rest: '#232c3a' } as const
 
 export type Tone = 'text' | 'muted' | 'dim' | 'lamp' | 'warn'
-/** A row of the pane in one colour. `phase` is the index of the plan phase the row names. */
-export type PaneLine = { text: string; tone: Tone; isBold: boolean; phase?: number }
+/** A row of the pane in one colour. `phase` is the index of the plan phase the row names; `act` names what a press on the row does. */
+export type PaneLine = { text: string; tone: Tone; isBold: boolean; phase?: number; act?: string }
 
 /** A piece of a row in its own colour. */
 export type Segment = { text: string; tone: Tone | 'track'; isBold?: boolean; fill?: keyof typeof FILLS }

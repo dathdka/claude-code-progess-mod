@@ -7,7 +7,7 @@ Claude Code mod: a pane that tracks the session's todo/task list with a progress
 - Claude's `TodoWrite` and `TaskCreate`/`TaskUpdate`/`TaskList` calls are picked up automatically.
 - The mod also registers its own tool, `mcp__task-progress__progress`, so the pane works in sessions without those tools. The model sends the full list `{ tasks: [{ subject, status, parent? }] }` at the start of multi-step work and again when a step starts or finishes.
 
-## The pane (v0.23.0)
+## The pane (v0.25.0)
 
 From top to bottom:
 
@@ -193,6 +193,89 @@ A watch stops after 8 hours or 5 failures in a row; the pane then shows why. Wat
 | `askPattern` | Regular expression for commands that need you in a turn you did not type |
 | `watchPattern` | Regular expression for commands whose result to watch |
 | `watchCommand` | Path of the watcher script |
+
+## Witness (v0.25.0)
+
+After an answer of 300 characters or more that followed at least one tool call, a small model (Haiku) holds its claims against the record of the session: the commands and their output, the reports of subagents and what you wrote. A claim that nothing bears out, or that the output contradicts, goes to a second model (Sonnet). Only when that one agrees too does the pane show it above the list:
+
+```
+✗ Opened the page in a browser      không thấy bằng chứng
+✗ 40 tests pass                     trái với lệnh đã chạy
+```
+
+A press puts a prompt in the box that asks for the proof; nothing is sent. The rows go when the next turn starts.
+
+- The record keeps the start and the end of each output, about 60,000 characters in all; the oldest entries go first. What a cut may hide counts as unclear and is not shown.
+- What a verdict rests on is checked by the mod: the quoted words must stand in the record.
+- Measured on 30 past answers, and 15 of them with a planted false claim: one cross on the 30, a fair one, and 13 of the 15 planted claims found. The prompts were tuned on the same answers, so expect somewhat less.
+- It costs a Haiku call per long answer, and a Sonnet call when there is something to accuse. From 90% of the 5-hour quota on it rests. Option `isWitnessOn`, on by default.
+
+## Production gate (v0.25.0)
+
+Set `prodPattern` to a regular expression that matches your production hosts, addresses or ports, for example `(^|[^\w.-])db\.example\.com(?![\w.-])`. Empty means off.
+
+A shell command (Bash or a Monitor watch) whose client (curl, psql, redis-cli, kubectl, ssh, scp and the like) goes to a matching target is read:
+
+- a change (SQL that writes, an HTTP method other than GET or HEAD, a write verb) or an action that cannot be told (SQL from a file, a function that is no known read-only builtin, a shell over ssh) opens a permission dialog, at every automation level;
+- a read runs as usual.
+
+While such a command runs, and for a minute after, a red `PROD` row stands under the painting.
+
+It reads the text of the command. It catches the common forms and is not a security boundary: a script that connects by itself, or a host taken from a file, gets past it. A POST that only reads still asks.
+
+## Territory (tab `Đất`, v0.25.0)
+
+The pane notes the files this session edits with Edit, Write and NotebookEdit (the latest 40, subagents included) and shows them in the tab `Đất`: a block per repository and a tile per folder. A wider tile has more files; a brighter one has more edits.
+
+When another live session edited one of your files within the last hour:
+
+- the tile turns red and the file is listed on top of the map;
+- `Việc` shows a row such as `⚠ billing-fix cũng vừa sửa order.service.ts (3m trước)`;
+- Claude is told when it reads or edits that file, once per file and session.
+
+It only warns, it never blocks. Edits made by shell commands are not seen. The paths go into the session's own record, in a folder only you can read.
+
+## Night shift (v0.25.0)
+
+A queue of work that Claude does one by one while you are away.
+
+```
+/task-progress-night add <work>   put work in the queue
+/task-progress-night list         show it (drop <n>, clear)
+/task-progress-night start        begin now
+/task-progress-night late         begin in the last 90 minutes of the 5-hour window
+/task-progress-night stop         stop; the turn at work finishes
+```
+
+The pane has buttons for start, late and stop. Only your own typing or press starts a shift.
+
+- The next item goes out when the session was idle for 20 seconds, no agent or background command runs and the prompt box is empty.
+- It stops when you type a prompt or press Esc, on an error, a question or a permission dialog, or when the conversation is resumed, cleared, branched or rewound. An item is never tried again.
+- Items are not your own turns: the automation level and its gate hold as they are. A change on production is refused, not asked, when `prodPattern` is set.
+- Limits: `nightMaxItems` (5), `nightMaxFiveHour` (80%), `nightMaxSevenDay` (85%). At the 5-hour limit it waits for the reset. At the 7-day limit, or without a quota reading, it stops.
+- After a reset it needs a new quota figure. An idle session may not get one; the shift then stops after 15 minutes and says so.
+- A shift does not survive a restart of Claude Code; the queue does, if you resume.
+- The card at the end shows each item (`✓` done, `✗` not or not wholly done, `○` not started) and what the shift used. The cost is an estimate, and the quota points are the whole account's.
+
+## Council (v0.25.0)
+
+`Hội đồng (3 agent)` in the `Plan` tab, or `/task-progress-council [path]`, asks three agents to review a plan. Without a path it reads the plan the session follows.
+
+- `Phá hoại` looks for what fails, `Tối giản` for what can go, `Vận hành` for rollout, rollback and data.
+- They run on Sonnet with Read, Grep and Glob only, at most 25 turns each. This spends tokens, and only your press or your typed command starts them.
+- The pane shows each vote (`ổn`, `cần sửa`, `dừng`) and up to 8 points, those raised by several members first. Press a point to put a question about it in the prompt box; nothing is sent.
+- Their reports stay out of the main conversation. A member that fails, takes more than 10 minutes or does not answer in the asked form is a lost vote, never a yes.
+
+## Replay (v0.25.0)
+
+Watch a day or a month of work light the castle again.
+
+- Press `Hôm nay` or `Tháng này` in the tab `Đất`, or in `Việc` while its list is empty; or run `/task-progress-chronicle day` or `month`. It plays for about 20 seconds, with the date and totals under the painting. Press again to stop. In a low pane the buttons need spare rows; the commands always work.
+- `Xuất GIF` (or `/task-progress-chronicle gif`) writes the replay being played, or else the month, to `~/Pictures/task-progress/`, or to `~/task-progress-chronicle/` if there is no Pictures folder.
+
+It needs `python3`; the GIF also needs Pillow. It reads the session logs on your machine and keeps a small private index, `chronicle.index`, in `task-progress/` under your Claude config folder. Nothing is sent anywhere. The GIF holds only dates and counts.
+
+By hand: `python3 tools/chronicle.py gif --range day --out day.gif`
 
 ## Task board (v0.19.0)
 
