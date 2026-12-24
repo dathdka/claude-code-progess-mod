@@ -35,7 +35,7 @@ One colour, the lamp yellow of the painting's windows, marks progress, the runni
 
 The tabs keep their row whichever view is open and whatever the other sessions do.
 
-A short pane closes blank rows first, then drops the finished sessions, the quota (the bars move behind the figures first, the own figures go last), the repositories, the watches, the busy sessions, and the ones that wait for you last. The task list keeps up to six rows until all of those are gone, the opening screen the rows it has, up to 14, and the board 14.
+A short pane closes blank rows first, then drops the finished sessions, the repositories, the watches, the busy sessions, and the ones that wait for you last. The task list keeps up to six rows until all of those are gone, the opening screen the rows it has, up to 14, and the board 14. The quota is not part of this: it has its rows first and looks the same whatever else the pane shows (v0.23.1): the own figures from 14 rows on, each other account from one row more.
 
 ### Scene
 
@@ -218,14 +218,12 @@ Repo ─────────────────────────
 api-server        dev-search                     1 đổi
 web-shop          dev-search-fixes            8 đổi ↑2
 
-Hạn mức ──────────────────────────────────────────────
+Hạn mức ──────────────────────── A 7 ngày reset 2h10m
 Context      42%  A 5 giờ      18%  A 7 ngày       84%
-━━━━━━━━━━━━━━━━  ━━━━━━━━━━━━━━━━  ━━━━━━━━━━━━━━━━━━
-                                           reset 2h10m
 B 5 giờ 63%  7 ngày 40%                      12m trước
 ```
 
-- **Gauges:** context fill and the 5-hour and 7-day quota windows, read from the session usage every 5 seconds. Each has a bar: under its figure, or behind it in a pane too short for the row. A figure at 80% or more turns red; a quota window that high also shows when it resets. A window with no reading is left out, and a narrow pane drops the 7-day window first, then the 5-hour one; if reads keep failing the context goes after 30 seconds.
+- **Gauges:** context fill and the 5-hour and 7-day quota windows, read from the session usage every 5 seconds. Each has its bar behind it. A figure at 80% or more turns red; the title then says when that window resets. The context reads `–` until the session's first response, and after 30 seconds of failing reads. A window with no reading is left out, and a narrow pane drops the 7-day window first, then the 5-hour one.
 - **Other accounts (v0.17.0):** one line per other directory in `accounts`, with how old its figures are. Each session writes its account's windows to `task-progress/account.quota` in its own configuration directory when a response reports them, so an account shows after its first session with this version, and stays when it has none open. A window that has reset since reads `đã reset`; figures older than 7 days are not shown. The own windows are the latest any session of the account wrote.
 - **Repositories:** one line per repository the session or a subagent has edited with `Edit`, `Write`, `NotebookEdit` or `MultiEdit` (shell commands do not count): the repository's name, its branch, `N đổi` changed files (tracked changes and untracked files), `sạch` when clean, `↑a`/`↓b` against its upstream. Up to 3 repositories show; from 4 on, 2 show and `và N repo khác` counts the rest. Status is read every 10 seconds with `git --no-optional-locks status`, so it never takes the lock your own git commands need; at most 6 repositories are tracked.
 - **Toasts:** `ctx 82% · consider /compact` once per crossing of 80% (re-armed below 70%), and `5h limit 91% · resets in 40m` once per window at 90%. Option `isContextWarningOn` (default on) turns both off.

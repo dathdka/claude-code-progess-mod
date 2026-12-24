@@ -12,9 +12,9 @@ import { flowLines, flowNote, openingLines } from './flow'
 import type { FlowLine } from './flow'
 import { hasFlow, pressAct, pressTask } from './flowstate'
 import { watchRows } from './follow'
-import { quotaRows } from './gauges'
+import { quotaRow, resetNote } from './gauges'
 import { summarize } from './helpers'
-import { BOARD_ROWS_KEPT, CHROME_ROWS, DEFAULT_BODY_ROWS, MAX_SCENE_COLUMNS, litWindows, shareRows } from './layout'
+import { BOARD_ROWS_KEPT, CHROME_ROWS, DEFAULT_BODY_ROWS, MAX_SCENE_COLUMNS, MIN_LIST_ROWS, litWindows, shareRows } from './layout'
 import type { PartRows, RowShares } from './layout'
 import { NEXT_ROWS, nextLines, nextUp } from './next'
 import type { NextTarget, NextUp } from './next'
@@ -22,7 +22,7 @@ import { currentPhase, mergePlans, phaseDoneCount } from './plan'
 import { appliedPlans, openPhase, showView } from './planstate'
 import { planLines, shownFocus } from './planview'
 import { timingText } from './progress'
-import { fitQuota, otherQuotaRows, ownLimits } from './quota'
+import { QUOTA_FRAME_ROWS, otherQuotaRows, ownLimits, quotaRowsFor } from './quota'
 import { visibleRepos } from './repos'
 import { pictureCard, sessionCard, taskCard, tasksNamed } from './lens'
 import { pointedAt } from './living'
@@ -51,8 +51,6 @@ const boardAtom = atom({ plugin: 'task-progress', key: 'board' } as const, null 
 const openTask = atom({ plugin: 'task-progress', key: 'openTask' } as const, '')
 const viewAtom = atom({ plugin: 'task-progress', key: 'planView' } as const, { view: 'todo', focus: null, pressedAt: 0 } as PlanView)
 
-/** The list's rows below which the advice at the top, then the return card, are left out: a pane with a scene has room for the advice and these. */
-const MIN_LIST_ROWS = 4
 /** Cells between two tabs. */
 const TAB_GAP = 3
 const TAB_LABELS: Readonly<Record<PlanView['view'], string>> = { todo: 'Việc', flow: 'Luồng', plan: 'Plan' }
@@ -166,17 +164,25 @@ function headerRow($: EngineInterface, ui: Ui, views: readonly View[], open: Vie
   )
 }
 
-/** The session's own figures and one line per other account; the own windows carry their account's label once another account is shown. */
-async function quotaOf($: EngineInterface, now: number, inner: number) {
+const QUOTA_TITLE = 'Hạn mức'
+
+/** The quota section: the session's own figures and one line per other account, and the rows it takes from the pane before anything else gets some. The own windows carry their account's label once another account is shown. */
+async function quotaOf($: EngineInterface, now: number, inner: number, bodyRows: number) {
   const readings = (await read($, gauges))?.readings ?? { context: undefined, limits: [] }
   const known = await read($, quotas)
   const others = otherQuotaRows(known, now, inner)
   const label = others.length === 0 ? '' : (known.find(q => q.isOwn)?.account ?? '')
 
-  return { own: quotaRows({ ...readings, limits: ownLimits(known, readings.limits) }, now, inner, label), others }
+  const limits = ownLimits(known, readings.limits)
+  const own = quotaRow({ ...readings, limits }, inner, label)
+  const lines = quotaRowsFor([...(own.length === 0 ? [] : [own]), ...others], bodyRows)
+  // the title keeps a blank cell on each side of a rule at least one cell long
+  const note = resetNote(limits, now, inner - QUOTA_TITLE.length - 3, label)
+
+  return { lines, note, rows: lines.length === 0 ? 0 : lines.length + QUOTA_FRAME_ROWS }
 }
 
-/** The titled parts around the list, as rows not yet cut to the pane's height: the other sessions in groups, what is under watch, the repositories, the quota. */
+/** The titled parts around the list, as rows not yet cut to the pane's height: the other sessions in groups, what is under watch, the repositories. */
 async function partsOf($: EngineInterface, ui: Ui, now: number, inner: number, advised: NextTarget | undefined) {
   const rows = await read($, sessions)
   // the session named at the top is not told twice
@@ -184,10 +190,9 @@ async function partsOf($: EngineInterface, ui: Ui, now: number, inner: number, a
   const groups = sessionGroups(rows.filter(r => r.sessionId !== named), now, inner).map(g => (g.id === 'waiting' && named !== '' ? { ...g, title: 'Cũng chờ bạn' } : g))
   const rowsOf = (id: GroupId): number => groups.find(g => g.id === id)?.lines.length ?? 0
   const repoRows = repoLines(ui, visibleRepos(await read($, repos)), inner)
-  const quota = await quotaOf($, now, inner)
   const watched = watchRows(await read($, watches), now, inner)
 
-  return { rows, groups, watched, repoRows, quota, wanted: { waiting: rowsOf('waiting'), busy: rowsOf('busy'), finished: rowsOf('finished'), watches: watched.length, repos: repoRows.length, quota: quota.own.length + quota.others.length } }
+  return { rows, groups, watched, repoRows, wanted: { waiting: rowsOf('waiting'), busy: rowsOf('busy'), finished: rowsOf('finished'), watches: watched.length, repos: repoRows.length } }
 }
 
 /** The groups of other sessions that got their rows, under the list: those that wait for the user first. */
@@ -255,8 +260,10 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
   const wantedView = (await read($, viewAtom)).view
   const open = views.find(v => v.id === wantedView) ?? (views[0] as View)
   const { done, total } = summarize(items)
-  const scene = await drawScene($, e, available, bodyRows, litWindows(done, total, WINDOWS.length), now)
-  const freeRows = bodyRows - scene.rows - CHROME_ROWS
+  const quota = await quotaOf($, now, inner, bodyRows)
+  const restRows = bodyRows - quota.rows
+  const scene = await drawScene($, e, available, restRows, litWindows(done, total, WINDOWS.length), now)
+  const freeRows = restRows - scene.rows - CHROME_ROWS
   const advice = await adviceOf($, now, freeRows)
   const parts = await partsOf($, ui, now, inner, advice?.target)
   const adviceRows = advice === undefined ? 0 : NEXT_ROWS + 1
@@ -296,7 +303,7 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
         {groupsBlock($, ui, parts, share, inner)}
         {section(ui, { title: 'Đang theo dõi', right: '', rightTone: 'muted', lines: listLines(ui, parts.watched.slice(0, share.watches)) }, share.gap, inner)}
         {section(ui, { title: 'Repo', right: '', rightTone: 'muted', lines: parts.repoRows.slice(0, share.repos) }, share.gap, inner)}
-        {section(ui, { title: 'Hạn mức', right: '', rightTone: 'muted', lines: segmentLines(ui, fitQuota(parts.quota.own, parts.quota.others, share.quota)) }, share.gap, inner)}
+        {section(ui, { title: QUOTA_TITLE, right: quota.note, rightTone: 'warn', lines: segmentLines(ui, quota.lines) }, 1, inner)}
         {levelRow(ui, LEVELS.map(l => l.id), (await read($, autonomy)).level, inner, level => setLevel($, level))}
       </Box>
       {advice !== undefined && (await lensCards($, ui, open, parts.rows, scene, now, inner))}

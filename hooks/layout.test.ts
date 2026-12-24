@@ -49,44 +49,42 @@ test('lit windows never go down as tasks finish', () => {
   }
 })
 
-const WANT = { tasks: 8, waiting: 4, busy: 2, finished: 1, watches: 0, repos: 1, quota: 2 }
-const ALL = { waiting: 4, busy: 2, finished: 1, watches: 0, repos: 1, quota: 2 }
+const WANT = { tasks: 8, waiting: 4, busy: 2, finished: 1, watches: 0, repos: 1 }
+const ALL = { waiting: 4, busy: 2, finished: 1, watches: 0, repos: 1 }
 
 test('a roomy pane gives every part its rows and wider gaps, and the list the rest', () => {
-  expect(shareRows(33, WANT)).toEqual({ gap: 2, ...ALL, tasks: 10 })
+  expect(shareRows(28, WANT)).toEqual({ gap: 2, ...ALL, tasks: 10 })
 })
 
-test('a tighter pane closes the gaps, then drops the finished sessions, the quota, the repositories, the busy sessions, and those that wait last', () => {
-  expect(shareRows(28, WANT)).toEqual({ gap: 1, ...ALL, tasks: 8 })
-  expect(shareRows(25, WANT)).toEqual({ gap: 1, ...ALL, finished: 0, tasks: 8 })
-  expect(shareRows(22, WANT)).toEqual({ gap: 1, ...ALL, finished: 0, quota: 1, tasks: 6 })
-  expect(shareRows(21, WANT)).toEqual({ gap: 1, ...ALL, finished: 0, quota: 0, tasks: 8 })
-  expect(shareRows(18, WANT)).toEqual({ gap: 1, ...ALL, finished: 0, quota: 0, repos: 0, tasks: 8 })
-  expect(shareRows(15, WANT)).toEqual({ gap: 1, waiting: 4, busy: 0, finished: 0, watches: 0, quota: 0, repos: 0, tasks: 9 })
-  expect(shareRows(11, WANT)).toEqual({ gap: 1, waiting: 0, busy: 0, finished: 0, watches: 0, quota: 0, repos: 0, tasks: 11 })
+test('a tighter pane closes the gaps, then drops the finished sessions, the repositories, the busy sessions, and those that wait last', () => {
+  expect(shareRows(23, WANT)).toEqual({ gap: 1, ...ALL, tasks: 7 })
+  expect(shareRows(21, WANT)).toEqual({ gap: 1, ...ALL, finished: 0, tasks: 8 })
+  expect(shareRows(18, WANT)).toEqual({ gap: 1, ...ALL, finished: 0, repos: 0, tasks: 8 })
+  expect(shareRows(15, WANT)).toEqual({ gap: 1, waiting: 4, busy: 0, finished: 0, watches: 0, repos: 0, tasks: 9 })
+  expect(shareRows(11, WANT)).toEqual({ gap: 1, waiting: 0, busy: 0, finished: 0, watches: 0, repos: 0, tasks: 11 })
   expect(shareRows(0, WANT).tasks).toBe(1)
 })
 
 test('a long list keeps six rows, not the whole pane, and the parts never exceed the room', () => {
-  expect(shareRows(29, { ...WANT, tasks: 40 })).toEqual({ gap: 2, ...ALL, tasks: 6 })
+  expect(shareRows(24, { ...WANT, tasks: 40 })).toEqual({ gap: 2, ...ALL, tasks: 6 })
   for (let room = 1; room < 45; room += 1) {
     const got = shareRows(room, WANT)
     const groups = [got.waiting, got.busy, got.finished].filter(rows => rows > 0)
     const top = groups.reduce((sum, rows) => sum + rows + 1, 0) + Math.max(0, groups.length - 1) + (groups.length > 0 ? got.gap : 0)
-    const below = [got.watches, got.repos, got.quota].reduce((sum, rows) => sum + (rows > 0 ? rows + 1 + got.gap : 0), 0)
+    const below = [got.watches, got.repos].reduce((sum, rows) => sum + (rows > 0 ? rows + 1 + got.gap : 0), 0)
     expect(top + below + got.tasks).toBe(room)
   }
 })
 
 test('what is under watch outlives the repositories and goes before the busy sessions', () => {
   const want = { ...WANT, watches: 2 }
-  expect(shareRows(22, want)).toEqual({ gap: 1, ...ALL, watches: 2, finished: 0, quota: 0, repos: 0, tasks: 8 })
-  expect(shareRows(18, want)).toEqual({ gap: 1, ...ALL, watches: 0, finished: 0, quota: 0, repos: 0, tasks: 8 })
+  expect(shareRows(22, want)).toEqual({ gap: 1, ...ALL, watches: 2, finished: 0, repos: 0, tasks: 8 })
+  expect(shareRows(18, want)).toEqual({ gap: 1, ...ALL, watches: 0, finished: 0, repos: 0, tasks: 8 })
 })
 
 test('the board keeps more rows than a list before the parts around it stay', () => {
-  const wanted = { waiting: 0, busy: 1, finished: 2, watches: 0, repos: 0, quota: 3, tasks: 30 }
-  expect(shareRows(24, wanted).finished).toBe(2)
-  const board = shareRows(24, wanted, BOARD_ROWS_KEPT)
+  const wanted = { waiting: 0, busy: 1, finished: 2, watches: 0, repos: 0, tasks: 30 }
+  expect(shareRows(19, wanted).finished).toBe(2)
+  const board = shareRows(19, wanted, BOARD_ROWS_KEPT)
   expect([board.tasks >= BOARD_ROWS_KEPT, board.finished]).toEqual([true, 0])
 })

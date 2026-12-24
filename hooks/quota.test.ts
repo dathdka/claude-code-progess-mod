@@ -1,8 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { AccountQuota } from '../types'
-import { quotaRows } from './gauges'
-import { fitQuota, otherQuotaRows, parseQuota, quotaRecord } from './quota'
+import { otherQuotaRows, parseQuota, quotaRecord, quotaRowsFor } from './quota'
 
 const MINUTE = 60_000
 const DAY = 24 * 60 * MINUTE
@@ -60,25 +59,8 @@ test('a narrow pane drops the age, never the figures', () => {
   expect(texts(otherQuotaRows([quota()], NOW, 26))).toEqual(['B 5 giờ 63%  7 ngày 40%'])
 })
 
-test('a short pane gives up the row of bars, then the reset times, and keeps the figures of both accounts longest', () => {
-  const line = (text: string) => [{ text, tone: 'text' as const }]
-  const own = [line('figures'), line('bars'), line('resets')]
-  const others = [line('other')]
-  const kept = (rows: number) => fitQuota(own, others, rows).map(l => l.map(s => s.text).join(''))
-  expect(kept(4)).toEqual(['figures', 'bars', 'resets', 'other'])
-  expect(kept(3)).toEqual(['figures', 'resets', 'other'])
-  expect(kept(2)).toEqual(['figures', 'other'])
-  expect(kept(1)).toEqual(['figures'])
-  expect(kept(0)).toEqual([])
-})
-
-test('without a row of their own the bars lie behind the figures, as long as they were', () => {
-  const rows = quotaRows({ context: 25, limits: [{ kind: 'five_hour', percent: 90, resetsAt: undefined }] }, NOW, 42)
-  const [figures] = fitQuota(rows, [], 1)
-  if (figures === undefined) throw new Error('no figures')
-  const cells = (fill: string | undefined) => figures.filter(s => s.fill === fill).reduce((sum, s) => sum + s.text.length, 0)
-
-  expect(figures.map(s => s.text).join('')).toBe(rows[0]?.map(s => s.text).join(''))
-  // two columns of 20 cells: 25% and 90% of them, and the gap between the two is bare
-  expect([cells('full'), cells('hot'), cells('rest'), cells(undefined)]).toEqual([5, 18, 17, 2])
+test('the rows depend on the height of the pane alone: all of them, the own row last, none where the list would lose its place', () => {
+  const rows = [[{ text: 'own', tone: 'text' as const }], [{ text: 'other', tone: 'text' as const }]]
+  const kept = (bodyRows: number) => quotaRowsFor(rows, bodyRows).map(r => r[0]?.text)
+  expect([kept(60), kept(15), kept(14), kept(13), kept(8)]).toEqual([['own', 'other'], ['own', 'other'], ['own'], [], []])
 })

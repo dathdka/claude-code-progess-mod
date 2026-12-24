@@ -218,7 +218,7 @@ test('a thread that goes under watch is handed to the board', { options: OPTIONS
   expect(JSON.parse(handed?.stdin ?? '[]')).toEqual([{ key: 'thread x', label: 'Thread', args: ['--thread', 'x'] }])
 })
 
-test('a short opening screen leaves its rows to the quota', { options: OPTIONS }, async ($, on) => {
+test('a short opening screen has the quota under it', { options: OPTIONS }, async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
   const seen = world(on)
   seen.board = boardText([task('a')], { news: { since: '', items: [{ title: 'B', text: 'merged', when: '17:24' }] } })
@@ -230,6 +230,6 @@ test('a short opening screen leaves its rows to the quota', { options: OPTIONS }
   const ui = await mountPane($, 36)
   expect(await has(ui, /^Tin mới /)).toBe(true)
   expect(await has(ui, /^Hạn mức /)).toBe(true)
-  expect(await has(ui, /^━+$/)).toBe(true)
+  expect(await has(ui, /^Context +17%$/)).toBe(true)
   await ui.unmount()
 })

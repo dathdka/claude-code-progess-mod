@@ -1811,10 +1811,10 @@ test('with a tracked plan the todo view still draws no more rows than the pane h
   const ui = await mountPlanPane($, 14)
   const taskRows = (await ui.findAll({ type: 'Text', text: /^○ todo \d$/ })).length
 
-  // 14 rows = 7 of chrome, 4 tasks, and a blank row, a title and one row for the repositories
+  // 14 rows = 7 of chrome, 4 tasks, and a blank row, a title and one row for the quota; none are left for the repositories
   expect(taskRows).toBe(4)
-  expect(await ui.find({ type: 'Text', text: /Context/ })).toBeUndefined()
-  expect(await textsOf(ui, /sạch$/)).toBe(1)
+  expect(await ui.find({ type: 'Text', text: /Context/ })).toBeDefined()
+  expect(await textsOf(ui, /sạch$/)).toBe(0)
   await ui.unmount()
 })
 
@@ -2578,6 +2578,55 @@ test('the pane shows the quota of both accounts, also when the other one has no 
   expect(await ui.find({ type: 'Text', text: /^B 5 giờ 63% {2}7 ngày 40% +12m trước$/ })).toBeDefined()
   // another session of the own account had a later response: its figure stands, under the account's label
   expect(await ui.find({ type: 'Text', text: /A 5 giờ +35%/ })).toBeDefined()
+  await ui.unmount()
+})
+
+/** The quota section as drawn: its title and the rows under it. */
+async function quotaLines(ui: Awaited<ReturnType<typeof mountOverview>>): Promise<string[]> {
+  const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
+
+  return texts.filter(t => /^(Hạn mức ─|Context.*7 ngày|B 5 giờ .*trước$)/.test(t))
+}
+
+test('the quota looks the same in every pane tall enough, whatever else the pane holds', async ($, on) => {
+  on('tool.call', { tool: 'TodoWrite' }, () => ({ result: { oldTodos: [], newTodos: [] } }))
+  mockUsage(on, { value: gaugeUsage(62) })
+  const { clock, disk } = await repoSetup($, on)
+  disk.put(`${HOME}/.claude-b/task-progress/account.quota`, quotaFile(63))
+  disk.put(`${ROOT}/task-progress/account.quota`, quotaFile(35))
+  const mount = (bodyRows: number) =>
+    $.ui.mount({ plugin: 'task-progress', surface: 'terminal', component: 'Pane', props: { ...PANE_PROPS, bodyColumns: 58, scroll: { bodyRows } } as never, requestId: 'task-progress' })
+  const seen = new Set<string>()
+  const look = async () => {
+    for (const bodyRows of [15, 22, 24, 27, 31, 35, 40, 48, 60]) {
+      const ui = await mount(bodyRows)
+      seen.add((await quotaLines(ui)).map(t => t.replace(/\d+[ms] trước$/, 'trước').replace(/ +trước$/, ' trước')).join('\n'))
+      await ui.unmount()
+    }
+  }
+  await clock.advance(POLL_MS)
+  await look()
+  await $.tool.call({ tool: 'TodoWrite', todos: Array.from({ length: 20 }, (_, i) => ({ content: `todo ${i}`, status: 'pending', activeForm: 'x' })) } as never)
+  putOthers(disk)
+  await clock.advance(POLL_MS)
+  await look()
+
+  expect([...seen].length).toBe(1)
+  expect([...seen][0]?.split('\n').length).toBe(3)
+})
+
+test('a quota file caught half-written keeps the figures read before it', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  on('ui.status', () => ({ value: undefined }))
+  mockUsage(on, { value: gaugeUsage(62, 31) })
+  const disk = mockDisk(on)
+  disk.put(`${HOME}/.claude-b/task-progress/account.quota`, quotaFile(63))
+  await boot($)
+  await clock.settle()
+  disk.put(`${HOME}/.claude-b/task-progress/account.quota`, '{"v":1,')
+  await clock.advance(POLL_MS)
+  const ui = await mountOverview($)
+  expect(await ui.find({ type: 'Text', text: /^B 5 giờ 63%/ })).toBeDefined()
   await ui.unmount()
 })
 

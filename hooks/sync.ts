@@ -95,14 +95,16 @@ export async function publishQuota($: EngineInterface, limits: readonly Limit[])
   }
 }
 
-/** The last known quota of every account directory that has one. */
-export async function readQuotas($: EngineInterface, accounts: readonly Account[]): Promise<AccountQuota[]> {
+/** The last known quota of every account directory that has one; a file caught half-written keeps what `known` has of it. */
+export async function readQuotas($: EngineInterface, accounts: readonly Account[], known: readonly AccountQuota[]): Promise<AccountQuota[]> {
   const own = withOwnDir([], await configDir($))[0]?.dir ?? ''
   const read = await Promise.all(
     withOwnDir(accounts, own).map(async ({ dir, label }): Promise<AccountQuota[]> => {
       const quota = parseQuota((await readText($, `${dir}/${PROGRESS_DIR}/${QUOTA_FILE}`)) ?? '')
 
-      return quota === undefined ? [] : [{ account: label, isOwn: dir === own, ...quota }]
+      const isOwn = dir === own
+
+      return quota === undefined ? known.filter(k => k.account === label && k.isOwn === isOwn) : [{ account: label, isOwn, ...quota }]
     }),
   )
 
