@@ -26,6 +26,7 @@ import { renderPane } from './pane'
 import { BOARD_MS, configureFlow, hasFlow, titleForPrompt } from './flowstate'
 import { PULSE_MS, TOUCH_KEY, configureLiving, loadScene, pulse, readBoard, touched } from './living'
 import { FOLLOW_MS } from './follow'
+import { noteList, noteSpent, noteTest } from './moments'
 import { cardLines, endsWithQuestion, firstLine, firstSentence } from './resume'
 import { EMPTY_RESUME, progressRecord } from './share'
 import { appliedPlans } from './planstate'
@@ -113,13 +114,15 @@ async function refreshGauges($: EngineInterface): Promise<void> {
   isReadingUsage = true
   try {
     const now = await $.clock.now()
-    const readings = await readUsage($)
-    if (readings === undefined) {
+    const usage = await readUsage($)
+    if (usage === undefined) {
       await update($, gauges, prev => (prev !== null && now - prev.at > GAUGE_STALE_MS ? null : prev))
 
       return
     }
+    const { readings, usd } = usage
     await update($, gauges, () => ({ readings, at: now }))
+    await noteSpent($, usd, readings, now)
     if (!isContextWarningOn) return
     const alarm = contextAlarm(isContextArmed, readings.context)
     isContextArmed = alarm.isArmed
@@ -268,6 +271,7 @@ async function refreshPlan($: EngineInterface): Promise<void> {
     if (shouldResetFocus(seenPlans, plans)) await update($, viewAtom, (v): PlanView => ({ ...v, focus: null }))
     seenPlans = plans
     await announcePhases($)
+    await noteList($)
   } catch (error) {
     await logOnce($, 'could not read the plan file', error)
   } finally {
@@ -351,6 +355,8 @@ async function refreshStatus($: EngineInterface) {
   $.ui.status(total === 0 ? undefined : `tasks ${done}/${total} · ${percent}%`)
   await publishNow($)
   await announcePhases($)
+  await noteList($)
+  void pulse($)
 }
 
 /** Publishes the list and the resume fields together: the one way this session's record is written. */
@@ -455,6 +461,7 @@ export const register: Register = (on, options) => {
         void readBoard($)
       })
     }
+    await noteList($)
     void loadScene($)
     $.clock.every(PULSE_MS, () => {
       void pulse($)
@@ -512,6 +519,7 @@ export const register: Register = (on, options) => {
       const ran = await next(e)
       await endCall($, e, id, isOk(ran))
       await clearAsk($, e.tool)
+      if (e.tool === 'Bash') await noteTest($, e, ran)
 
       if (!isOk(ran)) return ran
       const note = e.tool === 'Bash' ? await detectWatches($, e, ran.result) : undefined

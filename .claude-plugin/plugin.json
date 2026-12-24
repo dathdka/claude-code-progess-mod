@@ -1,6 +1,6 @@
 {
   "name": "task-progress",
-  "version": "0.23.1",
+  "version": "0.24.0",
   "description": "Pane tracking the session's todo/task list with a progress bar and a citadel scene whose windows light as tasks finish",
   "types": "./types/index.d.ts",
   "userConfig": {
@@ -54,8 +54,8 @@
     },
     "isMotionOn": {
       "type": "boolean",
-      "title": "Move the lights and fireworks in the painting",
-      "description": "In Ghostty and kitty a tower burns while its session waits for you, and a task that reaches production gets fireworks. Off, or with reduced motion: the lights stand still. They also rest while the window is not in front.",
+      "title": "Move the lights, the sky and the shows in the painting",
+      "description": "In Ghostty and kitty a tower burns while its session waits for you, and a finished task sends a ray to its window, a finished list wakes the tree, and a failed test run brings a storm. Off, or with reduced motion: the lights and clouds stand still and no show plays. They also rest while the window is not in front.",
       "default": true
     },
     "isReturnSummaryOn": {

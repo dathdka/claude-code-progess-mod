@@ -10,6 +10,7 @@ import { noteDrawn, returnCard } from './away'
 import { DEFAULT_COLUMNS, PANE, SIDE_PADDING, STALE_CALLS } from './constants'
 import { flowLines, flowNote, openingLines } from './flow'
 import type { FlowLine } from './flow'
+import { foeCount } from './foe'
 import { hasFlow, pressAct, pressTask } from './flowstate'
 import { watchRows } from './follow'
 import { quotaRow, resetNote } from './gauges'
@@ -229,6 +230,22 @@ async function lensCards($: EngineInterface, ui: Ui, open: View, rows: readonly 
   ]
 }
 
+/** The foe's name and what is left of it, in the blank row under the painting that holds its bar: no row moves. */
+function foeRow(ui: Ui, scene: Awaited<ReturnType<typeof drawScene>>, inner: number) {
+  const foe = scene.living?.stage.foe ?? null
+  if (foe === null) return null
+  const { Box, Text } = ui
+  const count = foeCount(foe)
+  const name = truncate(foe.name, Math.max(1, inner - count.length - GAP))
+
+  return (
+    <Box position="absolute" top={scene.rows} left={SIDE_PADDING} width={inner} justifyContent="center" gap={GAP}>
+      <Text color={COLORS.text}>{name}</Text>
+      <Text color={COLORS.muted}>{count}</Text>
+    </Box>
+  )
+}
+
 /** A press on the advice: the session's message goes into the prompt box, the task opens on the board. Nothing is sent. */
 async function openAdvice($: EngineInterface, target: NextTarget, rows: readonly SessionRow[]): Promise<void> {
   if (target.kind === 'session') return fillTell($, target.row, rows)
@@ -306,6 +323,7 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
         {section(ui, { title: QUOTA_TITLE, right: quota.note, rightTone: 'warn', lines: segmentLines(ui, quota.lines) }, 1, inner)}
         {levelRow(ui, LEVELS.map(l => l.id), (await read($, autonomy)).level, inner, level => setLevel($, level))}
       </Box>
+      {foeRow(ui, scene, inner)}
       {advice !== undefined && (await lensCards($, ui, open, parts.rows, scene, now, inner))}
     </Box>
   )

@@ -1,15 +1,19 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
-import type { Board, SessionRow, Show } from '../types'
+import type { Board, Foe, Omen, SessionRow, Show } from '../types'
+import { resetAwaken } from './awaken'
+import { parseTitles } from './banner'
 import { decode, parseScene, viewOf } from './canvas'
 import { PANE } from './constants'
-import { showEnds, showOf } from './fireworks'
-import type { Burst } from './fireworks'
 import { pressTask, refreshBoard } from './flowstate'
+import { askShow, forgetShows, resetMoments, settle, takeShow } from './moments'
 import { hasPictures } from './picture'
 import type { CellPixels } from './picture'
-import { FRAME_MS, paintTile, resetStage, tilesOf, zoneAt } from './stage'
+import { SETTLE_MS, knownShow, showLasts } from './show'
+import type { Due } from './show'
+import { NO_OMEN } from './sky'
+import { FRAME_MS, isShowReady, isTileMoving, paintTile, poseAwaken, readyStep, resetStage, tilesOf, zoneAt } from './stage'
 import { parseSprites } from './sprites'
 import type { Art, Rgba, Stage, Tile } from './stage'
 import { fillTell } from './tell'
@@ -24,29 +28,40 @@ export const PULSE_MS = 1000
 export const TOUCH_KEY = 'touch'
 const SCENE_FILE = 'assets/citadel/scene.bin'
 const SPRITES_FILE = 'assets/citadel/sprites.bin'
+const TITLES_FILE = 'assets/citadel/titles.bin'
+/** A show repaints its own tiles this often; the lights and the sky keep their own pace. */
+const SHOW_FRAME_MS = 50
+/** The awakening repaints the whole picture. */
+const WHOLE_FRAME_MS = 66
+/** The rest between two steps of making a show ready: the session draws in it. */
+const BREATH_MS = 4
 /** Frames in a row that reached no picture before the animation rests: a pane just drawn has its pictures a moment later. */
 const MAX_MISSES = 10
-/** Fireworks wait for the user to look at the window, but not longer than this. */
-const SHOW_WAIT_MS = 3_600_000
 /** More tasks than this at once are an older history just read, not news. */
 const MAX_NEW_TASKS = 3
-const SETTLE_MS = 200
 
 const boardAtom = atom({ plugin: 'task-progress', key: 'board' } as const, null as Board | null)
 const sessions = atom({ plugin: 'task-progress', key: 'sessions' } as const, [] as SessionRow[])
 const showAtom = atom({ plugin: 'task-progress', key: 'show' } as const, null as Show | null)
+const omenAtom = atom({ plugin: 'task-progress', key: 'omen' } as const, NO_OMEN as Omen)
+const foeAtom = atom({ plugin: 'task-progress', key: 'foe' } as const, null as Foe | null)
 const hovered = atom({ plugin: 'task-progress', key: 'hovered' } as const, '')
 
 let isMotionOn = true
 /** The computer asks for less motion: lights stand still and there are no fireworks. */
 let isStill = false
 let isRunning = false
+/** A show is being looked for or made ready: a second call has nothing to do. */
+let isBeginning = false
 let art: Art | undefined
 let stage: Stage | undefined
 let towers: Tower[] = []
 /** The tasks that had reached production at the last read; undefined before the first. */
 let knownBuilt: ReadonlySet<string> | undefined
-let waitingShow: { title: string; foundAt: number } | undefined
+/** The tiles that moved in the last frame: one that comes to rest is painted once more, as it stays. */
+let restless: ReadonlySet<string> = new Set()
+/** When the lights and the sky were last painted. */
+let slowAt = 0
 
 /** What the pointer is on in the painting: the id of a tower or a house, '' for neither. */
 export async function pointedAt($: EngineInterface): Promise<string> {
@@ -60,11 +75,14 @@ export function configureLiving(options: Readonly<Record<string, unknown>>): voi
   isMotionOn = options.isMotionOn !== false
   isStill = false
   isRunning = false
+  isBeginning = false
   art = undefined
   stage = undefined
   towers = []
   knownBuilt = undefined
-  waitingShow = undefined
+  restless = new Set()
+  slowAt = 0
+  resetMoments()
   resetStage()
 }
 
@@ -75,6 +93,20 @@ export async function showsPictures($: EngineInterface): Promise<boolean> {
   return hasPictures({ term, tmux, ssh })
 }
 
+/** The titles of the shows; without them the shows play all the same. */
+async function readTitles($: EngineInterface): Promise<Pick<Art, 'titles'>> {
+  try {
+    const { base64 } = await $.fs.read(`${$.plugin.root}/${TITLES_FILE}`, { as: 'bytes' })
+    const titles = parseTitles(decode(base64 ?? ''))
+    if (titles !== undefined) return { titles }
+    await logOnce($, 'the titles cannot be read', new Error(TITLES_FILE))
+  } catch (error) {
+    await logOnce($, 'could not read the titles', error)
+  }
+
+  return {}
+}
+
 /** Reads the painting's pixels; without them the pane shows the plain picture. */
 export async function loadScene($: EngineInterface): Promise<void> {
   try {
@@ -82,7 +114,8 @@ export async function loadScene($: EngineInterface): Promise<void> {
     const [painting, cuts] = await Promise.all([SCENE_FILE, SPRITES_FILE].map(file => $.fs.read(`${$.plugin.root}/${file}`, { as: 'bytes' })))
     const scene = parseScene(decode(painting?.base64 ?? ''))
     const sprites = parseSprites(decode(cuts?.base64 ?? ''))
-    art = scene === undefined || sprites === undefined ? undefined : { scene, sprites }
+    const titles = await readTitles($)
+    art = scene === undefined || sprites === undefined ? undefined : { scene, sprites, ...titles }
     if (art === undefined) await logOnce($, 'the painting has no pixels to paint on', new Error(SCENE_FILE))
     else $.ui.invalidate('ui.render')
   } catch (error) {
@@ -90,31 +123,48 @@ export async function loadScene($: EngineInterface): Promise<void> {
   }
 }
 
-const burstsOf = (show: Show | null): Burst[] => (show === null ? [] : showOf(show.seed))
+/** The show that plays, if it can be painted on this stage. */
+async function playing($: EngineInterface, painting: Art, on: Stage): Promise<Show | null> {
+  const show = knownShow(await read($, showAtom))
+
+  return show !== null && isShowReady(painting, on, show) ? show : null
+}
 
 /** Sets the stage for a picture of this size and paints its tiles as they are at `now`; undefined until the pixels are read. */
 export async function setStage($: EngineInterface, size: { columns: number; rows: number }, cell: CellPixels, lit: number, now: number): Promise<Living | undefined> {
   if (art === undefined) return undefined
   const painting = art
   towers = seatSessions(await read($, sessions), towers)
-  const show = await read($, showAtom)
-  const bursts = burstsOf(show)
-  const next: Stage = { view: viewOf(size.columns, size.rows, cell), lit, towers, houses: housesOf((await read($, boardAtom))?.built ?? []) }
+  const omen = await read($, omenAtom)
+  const foe = await read($, foeAtom)
+  const next: Stage = { view: viewOf(size.columns, size.rows, cell), lit, towers, houses: housesOf((await read($, boardAtom))?.built ?? []), omen, foe, isMoving: isMotionOn && !isStill }
   stage = next
+  const show = await playing($, painting, next)
 
-  return { stage: next, tiles: tilesOf(next, bursts).map(t => ({ ...t, ...paintTile(painting, next, t, now, bursts, now - (show?.at ?? now)) })) }
+  return { stage: next, tiles: tilesOf(painting, next, show).map(t => ({ ...t, ...paintTile(painting, next, t, now, show) })) }
+}
+
+/** The tiles to paint now: those of the show each time, the others at their own pace, and once more those that have just come to rest. */
+function dueTiles(painting: Art, on: Stage, show: Show | null, now: number): Tile[] {
+  const tiles = tilesOf(painting, on, show)
+  const isSlowDue = now - slowAt >= FRAME_MS || now < slowAt
+  const due = tiles.filter(t => (t.kind === 'show' || isSlowDue) && (isTileMoving(on, t, now) || restless.has(t.key)))
+  if (isSlowDue) {
+    slowAt = now
+    restless = new Set(tiles.filter(t => t.kind !== 'show' && isTileMoving(on, t, now)).map(t => t.key))
+  }
+
+  return due
 }
 
 /** One frame of all that moves; false when nothing moves, or none of it is on the screen. */
 async function drawFrame($: EngineInterface): Promise<boolean> {
   if (art === undefined || stage === undefined) return false
+  const show = await playing($, art, stage)
   const now = await $.clock.now()
-  const show = await read($, showAtom)
-  const bursts = burstsOf(show)
-  const moving = tilesOf(stage, bursts).filter(t => t.kind !== 'village')
   let isSeen = false
-  for (const tile of moving) {
-    const source = paintTile(art, stage, tile, now, bursts, now - (show?.at ?? now))
+  for (const tile of dueTiles(art, stage, show, now)) {
+    const source = paintTile(art, stage, tile, now, show)
     const drawn = await $.ui.blit({ requestId: PANE, key: tile.key, source })
     isSeen ||= !('deny' in drawn && drawn.deny !== undefined)
   }
@@ -127,20 +177,36 @@ async function isWatched($: EngineInterface): Promise<boolean> {
   return (await read($, { plugin: 'engine', key: 'focus' } as const)) !== 'blurred'
 }
 
-async function endShow($: EngineInterface): Promise<void> {
-  const show = await read($, showAtom)
-  if (show !== null && (await $.clock.now()) - show.at > showEnds(showOf(show.seed))) await update($, showAtom, () => null)
+/** Ends what is over: the show, a cleared storm, a beaten foe. */
+async function endMoments($: EngineInterface): Promise<void> {
+  const now = await $.clock.now()
+  await settle($, now)
+  const show = knownShow(await read($, showAtom))
+  // an awakening whose picture is gone, as after a reload or in a pane of another size, is over too
+  if (show === null || (now - show.at <= showLasts(show) && (art === undefined || stage === undefined || isShowReady(art, stage, show)))) return
+  if (show.kind === 'awaken') resetAwaken()
+  let isEnded = false
+  await update($, showAtom, last => {
+    isEnded = last?.at === show.at
+
+    return isEnded ? null : last
+  })
+  if (isEnded) await beginDue($)
 }
 
-/** Runs the lights and the fireworks until nothing moves or nobody looks. */
+/** Runs the lights, the sky and the shows until nothing moves or nobody looks. */
 async function animate($: EngineInterface): Promise<void> {
   if (isRunning || !isMotionOn || isStill) return
   isRunning = true
   try {
     for (let misses = 0; misses < MAX_MISSES && (await isWatched($)); ) {
-      misses = (await drawFrame($)) ? 0 : misses + 1
-      await endShow($)
-      await $.clock.sleep(FRAME_MS)
+      const show = knownShow(await read($, showAtom))
+      const began = await $.clock.now()
+      misses = (await drawFrame($)) || show !== null ? 0 : misses + 1
+      const took = (await $.clock.now()) - began
+      await endMoments($)
+      // on a slow machine a frame rests as long as it was painted: the session keeps half of the time
+      await $.clock.sleep(Math.max(took, (show === null ? FRAME_MS : show.kind === 'awaken' ? WHOLE_FRAME_MS : SHOW_FRAME_MS) - took))
     }
   } catch (error) {
     await logOnce($, 'the painting stopped moving', error)
@@ -149,28 +215,60 @@ async function animate($: EngineInterface): Promise<void> {
   }
 }
 
-async function beginShow($: EngineInterface): Promise<void> {
-  if (!isMotionOn || isStill || art === undefined) return
-  const now = await $.clock.now()
-  // the pictures of the sky are drawn with the first redraw: the rockets start after it
-  await update($, showAtom, last => last ?? { at: now + SETTLE_MS, seed: Math.floor(now / 1000) % 1000 })
-  void animate($)
+/** Makes the awakening's picture ready a little at a time. */
+async function prepare($: EngineInterface, { from, to }: Due): Promise<void> {
+  // the pane may not have been drawn again since the list changed: the foe and the sky are read anew
+  const [omen, foe] = [await read($, omenAtom), await read($, foeAtom)]
+  if (stage !== undefined) poseAwaken({ ...stage, omen, foe }, from, to)
+  for (let isDone = false; !isDone && art !== undefined && stage !== undefined; ) {
+    isDone = readyStep(art, stage, await $.clock.now())
+    await $.clock.sleep(BREATH_MS)
+  }
 }
 
-/** Starts what should move and does not: the lights when the window is looked at again, the fireworks that waited for it. */
+/** Takes the show whose turn it is and begins it; false when there is none, or nobody looks. */
+async function beginNext($: EngineInterface): Promise<boolean> {
+  if ((await read($, showAtom)) !== null || !(await isWatched($))) return false
+  const due = takeShow(await $.clock.now())
+  if (due === undefined) return false
+  if (due.kind === 'awaken') {
+    await prepare($, due)
+    if (!(await isWatched($))) {
+      askShow(due)
+
+      return false
+    }
+  }
+  if (due.title !== '') $.ui.toast(due.title)
+  const now = await $.clock.now()
+  // the pictures of the show are mounted with the next redraw: it starts after that
+  await update($, showAtom, () => ({ kind: due.kind, at: now + SETTLE_MS, seed: Math.floor(now / 1000) % 1000, from: due.from, to: due.to }))
+
+  return true
+}
+
+/** Plays the next show that is due, when none runs and somebody looks. */
+async function beginDue($: EngineInterface): Promise<void> {
+  if (!isMotionOn || isStill) return forgetShows()
+  if (isBeginning || art === undefined || stage === undefined) return
+  // set before the first wait: calls overlap, and two shows taken at once would leave one unseen
+  isBeginning = true
+  try {
+    if (await beginNext($)) void animate($)
+  } finally {
+    isBeginning = false
+  }
+}
+
+/** Starts what should move and does not: the lights when the window is looked at again, the shows that waited for it. */
 export async function pulse($: EngineInterface): Promise<void> {
   try {
-    if (stage === undefined || !(await isWatched($))) return
-    await endShow($)
-    const waited = waitingShow
-    if (waited !== undefined) {
-      waitingShow = undefined
-      if ((await $.clock.now()) - waited.foundAt < SHOW_WAIT_MS && isMotionOn && !isStill) {
-        $.ui.toast(`✦ Đã lên master: ${waited.title}`)
-        await beginShow($)
-      }
-    }
-    if (!isRunning && tilesOf(stage, burstsOf(await read($, showAtom))).some(t => t.kind !== 'village')) void animate($)
+    await endMoments($)
+    if (stage === undefined || art === undefined || !(await isWatched($))) return
+    await beginDue($)
+    const [on, painting, now] = [stage, art, await $.clock.now()]
+    const show = await playing($, painting, on)
+    if (!isRunning && tilesOf(painting, on, show).some(t => isTileMoving(on, t, now) || restless.has(t.key))) void animate($)
   } catch (error) {
     await logOnce($, 'could not start the painting', error)
   }
@@ -185,7 +283,7 @@ async function noteBuilt($: EngineInterface): Promise<void> {
   knownBuilt = new Set([...(knownBuilt ?? []), ...built.map(b => b.key)])
   const newest = [...fresh].sort((a, b) => b.at - a.at)[0]
   if (newest === undefined || fresh.length > MAX_NEW_TASKS) return
-  waitingShow = { title: newest.title, foundAt: await $.clock.now() }
+  askShow({ kind: 'fireworks', from: 0, to: 0, title: `✦ Đã lên master: ${newest.title}`, foundAt: await $.clock.now() })
   await pulse($)
 }
 
@@ -206,7 +304,12 @@ async function pressZone($: EngineInterface, id: string): Promise<void> {
   if (row !== undefined) return fillTell($, row, rows)
   const board = await read($, boardAtom)
   const built = (board?.built ?? []).find(b => houseId(b.key) === id)
-  if (built === undefined) return id === '' ? beginShow($) : undefined
+  if (built === undefined) {
+    if (id !== '') return
+    askShow({ kind: 'fireworks', from: 0, to: 0, title: '', foundAt: await $.clock.now() })
+
+    return beginDue($)
+  }
   if (board?.tasks.some(t => t.key === built.key) === true) return pressTask($, built.key, false, PANE)
   if (built.link === '') {
     $.ui.toast(`Không có link MR của: ${built.title}`)

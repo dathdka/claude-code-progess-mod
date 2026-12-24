@@ -1,4 +1,4 @@
-import { addLight, around, patchOver } from './canvas'
+import { addLight, around, noise, patchOver } from './canvas'
 import type { Patch, Rgb, View } from './canvas'
 import { FIREWORK_SIZE } from './cuts'
 import { shineFirework } from './sprites'
@@ -33,12 +33,6 @@ export const showEnds = (bursts: readonly Burst[]): number => Math.max(0, ...bur
 
 /** The cells a rocket paints in. */
 export const burstPatch = (view: View, burst: Burst): Patch | undefined => patchOver(view, burst.x - REACH, burst.y - REACH, burst.x + REACH, burst.y + REACH + FALL)
-
-const noise = (n: number): number => {
-  const v = Math.sin(n * 127.1) * 43758.5453
-
-  return v - Math.floor(v)
-}
 
 function spark(view: View, patch: Patch, x: number, y: number, size: number, color: Rgb, light: number, out: Uint8Array): void {
   around(view, patch, x, y, size * 2.4, out, (offset, dx, dy) => {
