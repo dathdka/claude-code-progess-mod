@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface } from 'claude-code'
+import type { EngineInterface, RenderSurface } from 'claude-code'
 
 import type { Item, Knight, LineId } from '../types'
 import { standAsIs } from './champions'
@@ -95,9 +95,10 @@ function gallery($: EngineInterface, ui: Ui, row: Extract<KnightRow, { gallery: 
 }
 
 /** The knight's tab: it scrolls when the pane is short. */
-export async function knightBody($: EngineInterface, ui: Ui, rows: readonly KnightRow[], width: number) {
+export async function knightBody($: EngineInterface, ui: Ui, rows: readonly KnightRow[], width: number, surface: RenderSurface) {
   const { Box, Button } = ui
-  const hasPictures = await showsPictures($)
+  // the pictures are named by their files, which only a terminal opens
+  const hasPictures = surface === 'terminal' && (await showsPictures($))
 
   return (
     <Box flexDirection="column" flexGrow={1} marginTop={1} overflowY="scroll">
