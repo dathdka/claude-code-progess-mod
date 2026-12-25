@@ -12,7 +12,7 @@ import { withCouncil } from './councilview'
 import { flowRows, lensCard, levelRow, mapLines, nextRows, listLines, repoLines, section, segmentLines, sessionLines } from './blocks'
 import { noteDrawn, returnCard } from './away'
 import { DEFAULT_COLUMNS, PANE, SIDE_PADDING, STALE_CALLS } from './constants'
-import { paneUi } from './desktop'
+import { desktopFrame, desktopRows, paneUi } from './desktop'
 import { flowLines, flowNote, openingLines } from './flow'
 import type { FlowLine } from './flow'
 import { foeCount } from './foe'
@@ -386,10 +386,12 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
   const now = await $.clock.now()
   const items = [...(await read($, todos)), ...(await read($, tasks))]
   const available = Math.max(1, e.props.bodyColumns ?? DEFAULT_COLUMNS)
-  const inner = Math.max(1, Math.min(MAX_SCENE_COLUMNS, available) - 2 * SIDE_PADDING)
+  const isDesktop = e.surface === 'desktop'
+  // the app's pane is as wide as the user drags it, and its text with it
+  const inner = Math.max(1, (isDesktop ? available : Math.min(MAX_SCENE_COLUMNS, available)) - 2 * SIDE_PADDING)
   // the rows the pane shows, not the window's: a taller drawing would have its bottom cut off
   const height = e.props.scroll?.bodyRows
-  const bodyRows = height ?? e.viewport?.rows ?? DEFAULT_BODY_ROWS
+  const bodyRows = isDesktop ? await desktopRows($, e) : (height ?? e.viewport?.rows ?? DEFAULT_BODY_ROWS)
 
   const views = await viewsOf($, items, now, inner)
   const wantedView = (await read($, viewAtom)).view
@@ -421,8 +423,8 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
   const share = shareFor(open, room - (isReplayRow ? CHRONICLE_ROWS : 0), wanted)
   const { filled, rest } = barParts(open.total === 0 ? 0 : (open.done / open.total) * 100, inner)
 
-  return (
-    <Box {...(e.surface === 'desktop' ? { mono: true } : {})} flexDirection="column" backgroundColor={COLORS.card} height={height}>
+  const body = (
+    <Box flexDirection="column" {...(isDesktop ? { flexGrow: 1 } : { backgroundColor: COLORS.card, height })}>
       {scene.node}
       <Box flexDirection="column" flexGrow={1} paddingX={SIDE_PADDING} paddingY={1}>
         {advice !== undefined && nextRows(ui, nextLines(advice, inner), target => openAdvice($, target, parts.rows))}
@@ -454,4 +456,6 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
       {await lensCards($, ui, advice !== undefined, open, parts.rows, scene, now, inner)}
     </Box>
   )
+
+  return desktopFrame($, e, body)
 }
