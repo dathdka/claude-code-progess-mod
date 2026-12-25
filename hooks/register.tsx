@@ -23,6 +23,7 @@ import { DEFAULT_ACCOUNTS, parseAccounts } from './accounts'
 import { autoProblem, configureAuto, detectWatches, noteForPrompt, pollWatches, resetAuto, whyAsk } from './auto'
 import type { Account } from './accounts'
 import { closeDeeds, flushDeeds, noteAgentEnd, noteCall as noteDeedCall, notePrompt as noteDeedPrompt, resetDeeds, tickDeeds } from './deeds'
+import { RULER_KEY, measured } from './desktop'
 import { PERSON_ORIGINS } from './autonomy'
 import { beginAway, configureAway, noteAnswer, noteWork, prepareReturn } from './away'
 import { renderBand } from './band'
@@ -739,6 +740,7 @@ export const register: Register = (on, options) => {
 
   on('ui.message', async ($, e, next) => {
     if (e.requestId === PANE && e.element === TOUCH_KEY) await touched($, e.data)
+    if (e.requestId === PANE && e.element === RULER_KEY) await measured($, e.data)
 
     return next(e)
   }).catch((_$, e, next) => next(e))

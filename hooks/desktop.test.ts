@@ -39,13 +39,13 @@ type Pane = Awaited<ReturnType<typeof mountPane>>
 const levelButton = async (ui: Pane) => (await ui.findAll({ type: 'Button' })).find(b => String(b.key).startsWith('level-'))
 const isMono = async (ui: Pane) => (await ui.findAll({ type: 'Box' })).some(b => b.props.mono === true)
 
-test('the desktop app gets the painting as bytes, on its monospaced cells, with nothing that only a terminal draws', async ($, on) => {
+test('the desktop app gets the painting as bytes, on its monospaced cells, with nothing over it that feels the pointer', async ($, on) => {
   await begin($, on, PNG)
   const ui = await mountPane($, 'desktop')
   const images = await ui.findAll({ type: 'Image' })
   expect(images.map(i => i.props.source)).toEqual([{ png: PNG }])
   expect(await isMono(ui)).toBe(true)
-  expect(await ui.find({ type: 'Client' })).toBeUndefined()
+  expect((await ui.findAll({ type: 'Client' })).map(c => c.key)).toEqual(['ruler'])
   expect(await ui.find({ type: 'Raster' })).toBeUndefined()
   expect(await ui.find({ type: 'Text', text: /1 \/ 2/ })).toBeDefined()
   await ui.unmount()
@@ -81,4 +81,43 @@ test('a button is a card without chrome in the desktop app, and stays bare text 
   }
   expect(await cardOf('desktop')).toEqual({ first: 'Box', mono: true })
   expect(await cardOf('terminal')).toEqual({ first: 'Text', mono: false })
+})
+
+const size = (ui: Wide) => ui.find({ type: 'Image' }).then(i => ({ columns: i?.props.columns, rows: i?.props.rows }))
+type Wide = Awaited<ReturnType<typeof mountWide>>
+const mountWide = ($: Engine, bodyColumns: number, bodyRows = 44) =>
+  $.ui.mount({ plugin: 'task-progress', surface: 'desktop', component: 'Pane', props: { title: 'Task progress', isFocused: true, placement: 'dock', bodyColumns, scroll: { bodyRows } } as never, requestId: 'task-progress' })
+const listRow = (ui: Wide) => ui.find({ type: 'Text', text: /1 \/ 2/ })
+
+test('the frame is as tall as the panel, and the ruler tells how many rows of the pane fit in it', async ($, on) => {
+  await begin($, on, PNG)
+  const ui = await mountWide($, 140)
+  const before = await size(ui)
+  expect((await ui.findAll({ type: 'Box' })).some(b => b.props.minHeight === 44)).toBe(true)
+  await ui.resize({ columns: 1, rows: 55 })
+  const after = await size(ui)
+  expect(Number(after.rows)).toBeGreaterThan(Number(before.rows))
+  expect(after.rows).toBe(27)
+  expect(await listRow(ui)).toBeDefined()
+  await ui.unmount()
+})
+
+test('a panel dragged wider gives the painting and the rows more columns, past the widest a terminal gets', async ($, on) => {
+  await begin($, on, PNG)
+  const widths: number[] = []
+  for (const columns of [60, 100, 140]) {
+    const ui = await mountWide($, columns, 80)
+    widths.push(Number((await size(ui)).columns))
+    await ui.unmount()
+  }
+  expect(widths).toEqual([60, 100, 140])
+})
+
+test('a size that is not one is not taken', async ($, on) => {
+  await begin($, on, PNG)
+  const ui = await mountWide($, 140)
+  const before = await size(ui)
+  for (const data of [null, { of: 44, rows: 0 }, { of: 44, rows: 1.5 }, { of: 44, rows: 1e9 }, { rows: 55 }]) await ui.post(data as never)
+  expect(await size(ui)).toEqual(before)
+  await ui.unmount()
 })
