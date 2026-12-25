@@ -31,6 +31,8 @@ export type SessionRow = {
   waitSince: number
   /** What a waiting session waits for, one line; '' when not waiting. */
   waitFor: string
+  /** The desktop app's sidebar lists it beside this one: started by the app, in this session's own account. */
+  isInSidebar?: boolean
   /** The files it edited lately, when its record carries them. */
   files?: readonly EditedFile[]
 }

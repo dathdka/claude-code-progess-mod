@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { SessionRow } from '../types'
-import { sessionGroups } from './sessiongroups'
+import { besideSidebar, sessionGroups } from './sessiongroups'
 
 const MIN = 60_000
 const NOW = 100 * MIN
@@ -67,4 +67,9 @@ test('a long group is cut, its count is not', () => {
 test('a row kept from an older version, without the text it waits for, is still drawn', () => {
   const { waitFor: _dropped, ...old } = waiting()
   expect(texts([old as SessionRow])[0]?.length).toBe(4)
+})
+
+test('beside the sidebar only its finished sessions are left out', () => {
+  const rows = [waiting({ sessionId: 'w', isInSidebar: true }), row({ sessionId: 'b', isInSidebar: true }), finished({ sessionId: 'f', isInSidebar: true }), finished({ sessionId: 'cli' })]
+  expect(besideSidebar(rows).map(r => r.sessionId)).toEqual(['w', 'b', 'cli'])
 })

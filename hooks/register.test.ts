@@ -2340,10 +2340,10 @@ test('the person\'s Stop and a new prompt clear a pending ask', async ($, on) =>
   expect(readOwn(disk).waiting).toBeUndefined()
 })
 
-const mountBand = ($: Engine, bodyColumns = 100, hasSurvey = false) =>
+const mountBand = ($: Engine, bodyColumns = 100, hasSurvey = false, surface: 'terminal' | 'desktop' = 'terminal') =>
   $.ui.mount({
     plugin: 'task-progress',
-    surface: 'terminal',
+    surface,
     component: 'AbovePrompt',
     props: { hasSurvey, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns } as never,
   })
@@ -2362,6 +2362,35 @@ test('the band lists the other account\'s waiting session and no card while acti
   expect(await ui.find({ type: 'Text', text: /◆ chờ bạn: B·delta \(quyền, 3m\)/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /Bạn hỏi/ })).toBeUndefined()
   await ui.unmount()
+})
+
+test('in the desktop app the pane alone lists the sessions: no band, and no finished one of its sidebar', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  on('ui.status', () => ({ value: undefined }))
+  const disk = mockDisk(on)
+  const inApp = (pid: number, name: string, entrypoint: string) => JSON.stringify({ ...JSON.parse(registryFile({ pid, sessionId: `s-${pid}`, name, status: 'idle' })), entrypoint })
+  disk.put(`${ROOT}/sessions/1.json`, registryFile({ pid: 1, sessionId: SELF, name: 'me' }))
+  disk.put(`${ROOT}/sessions/2.json`, inApp(2, 'listed', 'claude-desktop'))
+  disk.put(`${ROOT}/sessions/3.json`, inApp(3, 'typed', 'cli'))
+  disk.put(`${HOME}/.claude-b/sessions/4.json`, inApp(4, 'elsewhere', 'claude-desktop'))
+  disk.put(`${HOME}/.claude-b/sessions/5.json`, registryFile({ pid: 5, sessionId: 'd-5', name: 'delta', status: 'busy' }))
+  disk.put(`${HOME}/.claude-b/task-progress/d-5.json`, recordFile({ sessionId: 'd-5', waiting: 'permission', waitingSince: NOW - 3 * MIN }))
+  await boot($)
+  await clock.settle()
+  const band = await mountBand($, 100, false, 'desktop')
+  expect(await band.find({ type: 'Text', text: /chờ bạn/ })).toBeUndefined()
+  await band.unmount()
+
+  const shown = async (surface: 'terminal' | 'desktop') => {
+    const ui = await $.ui.mount({ plugin: 'task-progress', surface, component: 'Pane', props: { title: 'Task progress', isFocused: true, placement: 'dock', bodyColumns: 60, scroll: { bodyRows: 60 } } as never, requestId: 'task-progress' })
+    const names = []
+    for (const name of ['listed', 'typed', 'elsewhere']) if ((await ui.find({ type: 'Text', text: new RegExp(name) })) !== undefined) names.push(name)
+    await ui.unmount()
+
+    return names
+  }
+  expect(await shown('desktop')).toEqual(['typed', 'elsewhere'])
+  expect(await shown('terminal')).toEqual(['listed', 'typed', 'elsewhere'])
 })
 
 test('the card appears after ten idle minutes and goes on the next prompt', async ($, on) => {
@@ -2638,9 +2667,13 @@ test('a quota file caught half-written keeps the figures read before it', async 
   await ui.unmount()
 })
 
-async function noticeSetup($: Engine, on: On) {
+async function noticeSetup($: Engine, on: On, lines: Array<string | undefined> = []) {
   mock.clock(on, { now: NOW })
-  on('ui.status', () => ({ value: undefined }))
+  on('ui.status', (_$, e) => {
+    lines.push(e.text)
+
+    return { value: undefined }
+  })
   const raised: Array<{ title: string | undefined; text: string }> = []
   on('ui.notify', (_$, e) => {
     raised.push({ title: e.title, text: e.text })
@@ -2667,6 +2700,22 @@ test('when Claude Code notifies, the waiting session adds its name and what it w
   await $.classic.Notification(engineNotice('plugin_notification'))
   expect(raised).toEqual([{ title: 'A me', text: 'Waiting for your OK: push' }])
 })
+
+for (const { surfaces, isAdded } of [
+  { surfaces: ['desktop'], isAdded: false },
+  { surfaces: ['terminal', 'desktop'], isAdded: true },
+] as const) {
+  test(`drawn on ${surfaces.join(' and ')}, the session ${isAdded ? 'has' : 'leaves to the app'} the count under the prompt and the added notification`, async ($, on) => {
+    on('session.surfaces', () => ({ value: surfaces }) as never)
+    const lines: Array<string | undefined> = []
+    const raised = await noticeSetup($, on, lines)
+    await $.tool.call({ tool: PROGRESS, tasks: [{ subject: 'a', status: 'completed' }], next: 'Waiting for your OK: push' } as never)
+    await $.classic.Notification(engineNotice('idle_prompt'))
+    expect(raised.length).toBe(isAdded ? 1 : 0)
+    expect(lines.at(-1)).toBe(isAdded ? 'tasks 1/1 · 100%' : undefined)
+    expect(lines.length > 0).toBe(true)
+  })
+}
 
 test('the added notification can be turned off', { options: { isWaitNotifyOn: false } }, async ($, on) => {
   const raised = await noticeSetup($, on)

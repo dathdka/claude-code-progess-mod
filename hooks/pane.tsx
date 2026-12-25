@@ -39,7 +39,7 @@ import { pictureCard, sessionCard, taskCard, tasksNamed } from './lens'
 import { pointedAt } from './living'
 import { drawScene } from './scene'
 import { KNIGHT_ID } from './stage'
-import { sessionGroups } from './sessiongroups'
+import { besideSidebar, sessionGroups } from './sessiongroups'
 import type { GroupId, SessionGroup } from './sessiongroups'
 import { COLORS, GAP, barParts, truncate } from './style'
 import type { PaneLine } from './style'
@@ -241,8 +241,9 @@ async function quotaOf($: EngineInterface, now: number, inner: number, bodyRows:
 }
 
 /** The titled parts around the list, as rows not yet cut to the pane's height: the other sessions in groups, what is under watch, the repositories. */
-async function partsOf($: EngineInterface, ui: Ui, now: number, inner: number, advised: NextTarget | undefined) {
-  const rows = await read($, sessions)
+async function partsOf($: EngineInterface, ui: Ui, now: number, inner: number, advised: NextTarget | undefined, isDesktop: boolean) {
+  const all = await read($, sessions)
+  const rows = isDesktop ? besideSidebar(all) : all
   // the session named at the top is not told twice
   const named = advised?.kind === 'session' ? advised.row.sessionId : ''
   const groups = sessionGroups(rows.filter(r => r.sessionId !== named), now, inner).map(g => (g.id === 'waiting' && named !== '' ? { ...g, title: 'Cũng chờ bạn' } : g))
@@ -406,7 +407,7 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
   // an alert, and the button that stops a replay, come before the advice and the night shift
   const keptRows = (waiting.length > 0 ? ALERT_ROWS : 0) + (replay.state === 'idle' ? 0 : CHRONICLE_ROWS)
   const advice = await adviceOf($, now, freeRows - keptRows)
-  const parts = await partsOf($, ui, now, inner, advice?.target)
+  const parts = await partsOf($, ui, now, inner, advice?.target, isDesktop)
   const adviceRows = advice === undefined ? 0 : NEXT_ROWS + 1
   const card = open.id === 'todo' ? await returnCard($, now, inner) : []
   const night = open.id === 'todo' ? await nightBlock($, ui, now, inner, freeRows - adviceRows - keptRows) : { node: null, rows: 0 }

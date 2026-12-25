@@ -1,13 +1,13 @@
 # task-progress
 
-Claude Code mod: a pane that tracks the session's todo/task list with a progress bar and percent done. Also puts `tasks x/y · %` on the status line. Slash commands: `/task-progress` and `/task-progress-tell`.
+Claude Code mod: a pane that tracks the session's todo/task list with a progress bar and percent done. Also puts `tasks x/y · %` on the status line, except in the desktop app. Slash commands: `/task-progress` and `/task-progress-tell`.
 
 ## How it gets its data
 
 - Claude's `TodoWrite` and `TaskCreate`/`TaskUpdate`/`TaskList` calls are picked up automatically.
 - The mod also registers its own tool, `mcp__task-progress__progress`, so the pane works in sessions without those tools. The model sends the full list `{ tasks: [{ subject, status, parent? }] }` at the start of multi-step work and again when a step starts or finishes.
 
-## The pane (v0.28.0)
+## The pane (v0.29.0)
 
 From top to bottom:
 
@@ -152,9 +152,9 @@ A Search page                                     3 / 5
 A Docs                                             42m
 ```
 
-- **`Chờ bạn`:** a permission dialog is open, or the session is idle and its last answer ends with a question, it left a `next` step with the progress tool (since v0.16.0, also when its list is finished), or its list has work left. The second line says for what: the tool the dialog asks about (its name only, never its input), else the `next` step, the first sentence of the answer that asks, or the open task. Longest wait first.
+- **`Chờ bạn`:** a permission dialog is open, or the session is idle and its last answer ends with a question, it left a `next` step with the progress tool (since v0.16.0, also when its list is finished; since v0.29.0 not when the line only says that nothing is left), or its list has work left. The second line says for what: the tool the dialog asks about (its name only, never its input), else the `next` step, the first sentence of the answer that asks, or the open task. Longest wait first.
 - **`Đang chạy`:** a busy session with its tasks done.
-- **`Đã xong`:** any other session with its time since; a status the mod does not know is shown as `<status> <age>`. A session without the mod never counts as waiting.
+- **`Đã xong`:** any other session with its time since; a status the mod does not know is shown as `<status> <age>`. A session without the mod never counts as waiting. In the desktop app (v0.29.0) the group leaves out the sessions its sidebar lists: those the app started, in the same account.
 
 The first two groups show 5 sessions and the last one 3; the count in the title is of all of them. A session's account label (`A`, `B`) comes first. When a session goes from busy to idle a toast says so; option `isWaitSoundOn` (default off) also plays the jingle. Message a session with `/task-progress-tell <name prefix> <message>`: the first word, or a name in double quotes, is matched as a prefix of the session name or id (an exact name wins; an ambiguous prefix lists the candidates with their id), and the rest is the message. Files of ended sessions are removed when they end, and files left by crashed ones after a day.
 
@@ -162,7 +162,7 @@ Click a session under `Chờ bạn` to put `/task-progress-tell "<its name>"` in
 
 ### Desktop notification
 
-Claude Code raises its own notification when a permission dialog has waited about 6 seconds, or a finished session about a minute, without a key press. It names neither the session nor the reason, so the waiting session adds a second one through the same channel: `B Fix the order API` / `Waiting for your OK: commit and push`. A finished session that waits for nothing adds none. Mods cannot change or drop the first one. Option `isWaitNotifyOn` (default on) turns the second off.
+Claude Code raises its own notification when a permission dialog has waited about 6 seconds, or a finished session about a minute, without a key press. It names neither the session nor the reason, so the waiting session adds a second one through the same channel: `B Fix the order API` / `Waiting for your OK: commit and push`. A finished session that waits for nothing adds none. Mods cannot change or drop the first one. Option `isWaitNotifyOn` (default on) turns the second off. A session drawn in the desktop app alone adds none (v0.29.0), as the app raises its own.
 
 ## Automation level (v0.18.0)
 
@@ -353,7 +353,7 @@ The script may know more than the code hosts do: a task that has no branch yet, 
 
 ## Band above the prompt (v0.12.0)
 
-- `◆ chờ bạn: B·name (quyền, 3m) · …` — other sessions, of every account in `accounts`, waiting for you: `quyền` = a permission dialog, `trả lời` = idle with a question, a next step or work left. Longest wait first; what does not fit becomes `+N`.
+- `◆ chờ bạn: B·name (quyền, 3m) · …` — other sessions, of every account in `accounts`, waiting for you: `quyền` = a permission dialog, `trả lời` = idle with a question, a next step or work left. Longest wait first; what does not fit becomes `+N`. Not in the desktop app (v0.29.0), where the pane beside the chat lists them.
 - After `resumeAfterMinutes` idle (default 10, 1-120), while the pane does not show its return card, the band shows what you last asked, the first sentence of Claude's answer and the `next` step Claude gave the progress tool. It hides on your next prompt. Below 60 columns only the first line shows.
 - `accounts` (default `~/.claude=A,~/.claude-b=B`): which Claude config directories to read. The session's own directory is always read; each session still writes only into its own.
 

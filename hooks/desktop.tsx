@@ -16,6 +16,19 @@ import { COLORS } from './style'
 import { logOnce } from './watch'
 import { WINDOWS } from './world'
 
+/** Whether the desktop app is where this session draws, and no terminal does; false when it cannot be told. */
+export async function isInAppOnly($: EngineInterface): Promise<boolean> {
+  try {
+    const surfaces = await $.session.surfaces()
+
+    return surfaces.includes('desktop') && !surfaces.includes('terminal')
+  } catch (error) {
+    await logOnce($, 'could not read where the session draws', error)
+
+    return false
+  }
+}
+
 /** The elements of the surface the pane is drawn on. */
 type Ui = ReturnType<EngineInterface['ui']['resolve']>
 

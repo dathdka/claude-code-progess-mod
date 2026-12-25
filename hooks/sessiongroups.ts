@@ -49,6 +49,9 @@ function linesOf(id: GroupId, row: SessionRow, now: number, widths: Widths): Ses
   return [{ cells: nameLine(row, [status, ageOf(row.statusSince, now)].filter(t => t !== '').join(' '), widths, { name: 'dim', right: 'dim' }), about: row.sessionId }]
 }
 
+/** The rows without the finished sessions the desktop app's own sidebar lists. */
+export const besideSidebar = (rows: readonly SessionRow[]): SessionRow[] => rows.filter(r => r.isInSidebar !== true || GROUP_OF[r.state] !== 'finished')
+
 /** The other sessions grouped by state, in the order the user needs them; a group without sessions is left out. */
 export function sessionGroups(rows: readonly SessionRow[], now: number, width: number): SessionGroup[] {
   const longest = Math.max(0, ...rows.map(r => r.account.length))

@@ -23,7 +23,7 @@ import { DEFAULT_ACCOUNTS, parseAccounts } from './accounts'
 import { autoProblem, configureAuto, detectWatches, noteForPrompt, pollWatches, resetAuto, whyAsk } from './auto'
 import type { Account } from './accounts'
 import { closeDeeds, flushDeeds, noteAgentEnd, noteCall as noteDeedCall, notePrompt as noteDeedPrompt, resetDeeds, tickDeeds } from './deeds'
-import { RULER_KEY, measured } from './desktop'
+import { RULER_KEY, isInAppOnly, measured } from './desktop'
 import { PERSON_ORIGINS } from './autonomy'
 import { beginAway, configureAway, noteAnswer, noteWork, prepareReturn } from './away'
 import { renderBand } from './band'
@@ -36,7 +36,7 @@ import { FOLLOW_MS } from './follow'
 import { noteList, noteSpent, noteTest } from './moments'
 import { NIGHT_COMMAND, NIGHT_TICK_MS, configureNight, isNightTurn, noteBackground, noteNightAsk, noteNightEnd, noteNightLoad, noteNightPrompt, noteNightStop, noteNightTurn, resetNight, runNight, tickNight } from './night'
 import { cardLines, endsWithQuestion, firstLine, firstSentence } from './resume'
-import { EMPTY_RESUME, progressRecord } from './share'
+import { EMPTY_RESUME, nextStep, progressRecord } from './share'
 
 const activity = atom({ plugin: 'task-progress', key: 'activity' } as const, EMPTY_ACTIVITY as Activity)
 const finishedAt = atom({ plugin: 'task-progress', key: 'finishedAt' } as const, 0)
@@ -245,7 +245,8 @@ async function refreshStatus($: EngineInterface) {
     await update($, startedAt, prev => prev || now)
     await update($, finishedAt, prev => (done === total ? prev || now : 0))
   }
-  $.ui.status(total === 0 ? undefined : `tasks ${done}/${total} · ${percent}%`)
+  // in the desktop app the pane's header has the same count
+  $.ui.status(total === 0 || (await isInAppOnly($)) ? undefined : `tasks ${done}/${total} · ${percent}%`)
   await publishNow($)
   await announcePhases($)
   await noteList($)
@@ -610,7 +611,8 @@ export const register: Register = (on, options) => {
 
   // Claude Code raises these when the user has been away from the keyboard for a while: this adds which session it is and what it waits for.
   on('classic.Notification', async ($, e, next) => {
-    if (isWaitNotifyOn) {
+    // the desktop app raises its own notification when a session waits
+    if (isWaitNotifyOn && !(await isInAppOnly($))) {
       const items = [...(await read($, todos)), ...(await read($, tasks))]
       const record = progressRecord(await $.session.id(), items, await $.clock.now(), await read($, resumeAtom))
       await raiseNotice($, noticeFor(e.notification_type, record, await readOwnEntry($, accounts)))
@@ -661,7 +663,7 @@ export const register: Register = (on, options) => {
     }
     await update($, todos, () => items)
     const said = (e as { next?: unknown }).next
-    await update($, resumeAtom, (r): Resume => ({ ...r, next: typeof said === 'string' ? firstLine(said) : '' }))
+    await update($, resumeAtom, (r): Resume => ({ ...r, next: typeof said === 'string' ? nextStep(firstLine(said)) : '' }))
     await refreshStatus($)
     const { done, total } = summarize(items)
 
