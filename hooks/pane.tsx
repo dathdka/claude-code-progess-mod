@@ -291,12 +291,12 @@ async function lensCards($: EngineInterface, ui: Ui, isAdvised: boolean, open: V
   ]
 }
 
-/** The foe's name and what is left of it, in the blank row under the painting that holds its bar: no row moves. Without a foe the knight's name and level stand there. */
-function foeRow(ui: Ui, scene: Awaited<ReturnType<typeof drawScene>>, knight: Knight | null, inner: number) {
+/** The foe's name and what is left of it, in the blank row under the painting that holds its bar: no row moves. Without a foe the knight's name and level stand there, and under the still painting of the desktop app (`isStill`) always. */
+function foeRow(ui: Ui, scene: Awaited<ReturnType<typeof drawScene>>, knight: Knight | null, inner: number, isStill: boolean) {
   const { Box, Text } = ui
   const foe = scene.living?.stage.foe ?? null
   if (foe === null) {
-    return scene.living === undefined || knight === null ? null : (
+    return (scene.living === undefined && !(isStill && scene.rows > 0)) || knight === null ? null : (
       <Box position="absolute" top={scene.rows} left={SIDE_PADDING} width={inner} justifyContent="center">
         <Text color={COLORS.muted}>{truncate(knightLine(knight), inner)}</Text>
       </Box>
@@ -452,7 +452,7 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
         {section(ui, { title: QUOTA_TITLE, right: quota.note, rightTone: 'warn', lines: segmentLines(ui, quota.lines) }, 1, inner)}
         {levelRow(ui, LEVELS.map(l => l.id), (await read($, autonomy)).level, inner, level => setLevel($, level))}
       </Box>
-      {prodRow(ui, prodText(await read($, prod), now), scene.rows, inner) ?? (replay.state === 'idle' ? foeRow(ui, scene, await read($, knightAtom), inner) : chronicleCaption(ui, replay, scene.rows, inner))}
+      {prodRow(ui, prodText(await read($, prod), now), scene.rows, inner) ?? (replay.state === 'idle' ? foeRow(ui, scene, await read($, knightAtom), inner, isDesktop) : chronicleCaption(ui, replay, scene.rows, inner))}
       {await lensCards($, ui, advice !== undefined, open, parts.rows, scene, now, inner)}
     </Box>
   )

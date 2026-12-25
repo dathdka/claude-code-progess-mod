@@ -81,7 +81,7 @@ export function parseFigure(name: FigureName, bytes: Uint8Array): Figure | undef
 }
 
 /** Where a figure's picture lies in the scene, with its clear edge. */
-function placeOf({ figure, seat }: Champion): { x: number; y: number; width: number; height: number } {
+export function placeOf({ figure, seat }: Champion): { x: number; y: number; width: number; height: number } {
   const { width, height } = FIGURES[figure.name]
 
   return { x: seat === 'left' ? Math.max(-FIGURE_MARGIN, KNIGHT_X - width / 2) : DRAGON_X, y: GROUND_Y + FIGURE_MARGIN - height, width, height }
