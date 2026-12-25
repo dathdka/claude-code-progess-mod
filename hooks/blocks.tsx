@@ -128,6 +128,8 @@ export function chip(ui: Ui, label: string, isPadded = true) {
   )
 }
 
+const isSetIn = (cells?: readonly Segment[]): boolean => cells?.[0]?.text.startsWith(' ') === true
+
 /** The rows of the board and of the opening screen: a task's rows open it, the open one's buttons stand in a row of their own. */
 export function flowRows(ui: Ui, lines: readonly FlowLine[], onTask: (key: string) => unknown, onAct: (act: FlowAct, key: string) => unknown) {
   const { Box, Button } = ui
@@ -144,16 +146,19 @@ export function flowRows(ui: Ui, lines: readonly FlowLine[], onTask: (key: strin
         </Box>
       )
     }
-    if (press === undefined) return segmentLine(ui, cells)
+    // an item takes two rows, the second set in: a little air before the next one tells them apart
+    const isNext = isDeskUi(ui) && !isSetIn(cells) && isSetIn(lines[index - 1]?.cells)
+    const spaced = (row: RenderElement) => (isNext ? <Box flexDirection="column" marginTop="xs">{row}</Box> : row)
+    if (press === undefined) return spaced(segmentLine(ui, cells))
     const isFirst = lines.findIndex(l => l.press === press) === index
 
-    return lensed(
+    return spaced(lensed(
       ui,
       press,
       <Button key={isFirst ? `task-${press}` : `task-${press}-more`} plain label={cells[0]?.text.trim() ?? press} onPress={() => onTask(press)}>
         {segmentLine(ui, cells)}
       </Button>,
-    )
+    ))
   })
 }
 

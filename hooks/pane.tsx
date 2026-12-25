@@ -13,7 +13,7 @@ import { caption, flowRows, lensCard, levelRow, mapLines, nextRows, listLines, r
 import { noteDrawn, returnCard } from './away'
 import { DEFAULT_COLUMNS, PANE, SIDE_PADDING, STALE_CALLS } from './constants'
 import { desktopFrame, desktopRows, paneUi } from './desktop'
-import { DESK_FOOT_ROWS, DESK_ROW, deskAdvice, deskFoot, deskHeader, isDeskUi, tasksBar } from './deskview'
+import { DESK_CHARS, DESK_FOOT_ROWS, DESK_ROW, FACT_CELLS, deskAdvice, deskFoot, deskHeader, deskLine, isDeskUi, tasksBar } from './deskview'
 import { flowLines, flowNote, openingLines } from './flow'
 import type { FlowLine } from './flow'
 import { foeCount } from './foe'
@@ -163,15 +163,15 @@ async function knightViews($: EngineInterface, width: number): Promise<View[]> {
   return [{ id: 'knight', done: 0, total: 0, note: '', isWarning: false, kind: 'knight', rows: await knightRowsNow($, width) }]
 }
 
-/** The views there are, the task list always first. */
-async function viewsOf($: EngineInterface, items: readonly Item[], now: number, width: number, isDesktop: boolean): Promise<View[]> {
+/** The views there are, the task list always first: rows of `width` characters, those that need whole cells of `cells`. */
+async function viewsOf($: EngineInterface, items: readonly Item[], now: number, width: number, cells: number, isDesktop: boolean): Promise<View[]> {
   const tracked = await appliedPlans($)
   const plan = mergePlans(tracked)
   const council = await read($, councilAtom)
   const flow = hasFlow() ? [await flowView($, now, width)] : []
   const shown = plan === null && council === null ? [] : [planView(plan, council, tracked.map(t => t.path), await read($, viewAtom), now, width)]
 
-  return [await taskView($, items, now, width, isDesktop), ...flow, ...shown, ...(await landViews($, now, width)), ...(await knightViews($, width))]
+  return [await taskView($, items, now, width, isDesktop), ...flow, ...shown, ...(await landViews($, now, cells)), ...(await knightViews($, cells))]
 }
 
 /** The open view's count and note, in at most `width` cells; the note is cut, never the count. */
@@ -351,7 +351,11 @@ async function alertRows($: EngineInterface, ui: Ui, now: number, width: number)
 /** The open view's rows in the `rows` it got. */
 async function viewBody($: EngineInterface, ui: Ui, open: View, rows: number, width: number, surface: RenderInput<'Pane'>['surface']) {
   const { Box } = ui
-  if (open.kind === 'knight') return knightBody($, ui, open.rows, width, surface)
+  if (open.kind === 'knight') {
+    const cells = isDeskUi(ui) ? { ...ui, deskCells: width } : ui
+
+    return knightBody($, cells, open.rows, width, surface)
+  }
   // in the desktop app what comes after the list follows it, and the foot takes the rows left over
   const place = isDeskUi(ui) ? { marginTop: 'md' as const, rowGap: 'xs' as const, flexShrink: 0 } : { flexGrow: 1, marginTop: 1 }
   if (open.kind === 'flow') {
@@ -380,11 +384,13 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
   const inner = Math.max(1, (isDesktop ? available : Math.min(MAX_SCENE_COLUMNS, available)) - 2 * SIDE_PADDING)
   // the rows the pane shows, not the window's: a taller drawing would have its bottom cut off
   const height = e.props.scroll?.bodyRows
-  const ui = isDesktop ? { ...plainUi, deskCells: inner } : plainUi
+  // the app's own face is narrower than a cell: rows are made longer, and the app cuts what still does not fit
+  const chars = isDesktop ? Math.floor(inner * DESK_CHARS) : inner
+  const ui = isDesktop ? { ...plainUi, deskCells: chars } : plainUi
   const { Box, Text } = ui
   const bodyRows = isDesktop ? await desktopRows($, e) : (height ?? e.viewport?.rows ?? DEFAULT_BODY_ROWS)
 
-  const views = await viewsOf($, items, now, inner, isDesktop)
+  const views = await viewsOf($, items, now, chars, inner, isDesktop)
   const wantedView = (await read($, viewAtom)).view
   const open = views.find(v => v.id === wantedView) ?? (views[0] as View)
   const { done, total } = summarize(items)
@@ -395,16 +401,16 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
   const scene = await drawScene($, e, available, restRows, replay.step?.lit ?? litWindows(done, total, WINDOWS.length), now)
   // a row of the app's own face is taller than one of the cells the painting is counted in
   const freeRows = Math.floor((restRows - scene.rows) / (isDesktop ? DESK_ROW : 1)) - CHROME_ROWS
-  const waiting = open.id === 'todo' ? await alertRows($, ui, now, inner) : []
+  const waiting = open.id === 'todo' ? await alertRows($, ui, now, chars) : []
   // an alert, and the button that stops a replay, come before the advice and the night shift
   const keptRows = (waiting.length > 0 ? ALERT_ROWS : 0) + (replay.state === 'idle' ? 0 : CHRONICLE_ROWS)
   const found = await adviceOf($, now, freeRows - keptRows)
   // nothing to do is nothing to say, where no row has to hold its place
   const advice = isDesktop && found?.target === undefined ? undefined : found
-  const parts = await partsOf($, ui, now, inner, advice?.target, isDesktop)
+  const parts = await partsOf($, ui, now, chars, advice?.target, isDesktop)
   const adviceRows = advice === undefined ? 0 : NEXT_ROWS + 1
-  const card = open.id === 'todo' ? await returnCard($, now, inner) : []
-  const night = open.id === 'todo' ? await nightBlock($, ui, now, inner, freeRows - adviceRows - keptRows) : { node: null, rows: 0 }
+  const card = open.id === 'todo' ? await returnCard($, now, isDesktop ? FACT_CELLS : inner) : []
+  const night = open.id === 'todo' ? await nightBlock($, ui, now, chars, freeRows - adviceRows - keptRows) : { node: null, rows: 0 }
   const cardRows = card.length > 0 && freeRows - adviceRows - night.rows - keptRows - card.length - 1 >= MIN_LIST_ROWS ? card.length + 1 : 0
   if (cardRows > 0) noteDrawn(now)
   const alerts = waiting.slice(0, alertRoom(freeRows - adviceRows - night.rows - cardRows - (replay.state === 'idle' ? 0 : CHRONICLE_ROWS)))
@@ -418,16 +424,18 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
   const share = shareFor(open, room - (isReplayRow ? CHRONICLE_ROWS : 0), wanted)
   const { level } = await read($, autonomy)
   const under = prodRow(ui, prodText(await read($, prod), now), scene.rows, inner) ?? (replay.state !== 'idle' ? chronicleCaption(ui, replay, scene.rows, inner) : isDesktop ? null : foeRow(ui, scene, await read($, knightAtom), inner))
-  const lens = await lensCards($, ui, advice !== undefined, open, parts, scene, now, inner)
+  const lens = await lensCards($, ui, advice !== undefined, open, parts, scene, now, chars)
+  // outside the painting's cells the app draws a row of space thinner than a row of text
+  const above = isDesktop ? 'md' : 1
   const blocks = [
     alarmRows > 0 && (
-      <Box flexDirection="column" marginTop={1} flexShrink={0}>
+      <Box flexDirection="column" marginTop={above} flexShrink={0}>
         {alerts}
       </Box>
     ),
     cardRows > 0 && (
-      <Box flexDirection="column" marginTop={1} flexShrink={0}>
-        {segmentLines(ui, card)}
+      <Box flexDirection="column" marginTop={above} flexShrink={0}>
+        {isDeskUi(ui) ? card.map(row => deskLine({ ...ui, deskCells: FACT_CELLS }, row, undefined, true)) : segmentLines(ui, card)}
       </Box>
     ),
     night.node,

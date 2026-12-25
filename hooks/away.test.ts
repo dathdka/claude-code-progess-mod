@@ -136,3 +136,8 @@ test('with the summary switched off no model is asked', { options: { ...ONE_MINU
   expect(await shows(/Fixed the search\./)).toBe(true)
   expect(seen.asked).toHaveLength(0)
 })
+
+test('the marks of code in an answer are not shown in the card', () => {
+  const rows = returnLines({ did: 'Đã sửa `api`', need: '', changed: '' }, 60_000, 60)
+  expect(rows[1]?.map(s => s.text).join('').trim()).toBe('Đã làm    Đã sửa api')
+})
