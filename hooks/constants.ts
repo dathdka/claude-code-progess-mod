@@ -24,7 +24,7 @@ export const MAX_SOUND_SECONDS = 120
 export const TELL_USAGE = 'Usage: /task-progress-tell <session name> <message>'
 /** The tools that update the list: they reset the stale counter instead of counting. */
 export const LIST_TOOLS: readonly string[] = [PROGRESS_TOOL, 'TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList']
-export const USAGE_PROMPT = `The user watches a live task-progress pane fed by the ${PROGRESS_TOOL} tool. For any work of 2 or more steps, call it first with the full ordered list, then call it again every time a step starts (in_progress) or finishes (completed) and whenever the plan changes, also in the middle of long runs of tool calls. Keep exactly one task in_progress. Keep every task as its own entry for the whole job: never merge finished tasks into one line and never rename them; a finished task stays in the list as completed, and each call changes statuses only, adding tasks at the end or in place. When the list has more than 6 tasks or several parts, give each task a parent, the short name of its part, and keep the parents the same from call to call. Never leave the list stale: when the work is done, mark every task completed. When you follow a plan file, tick its - [x] boxes as you finish each step, so the pane's plan view stays current. Pass next with the next step or the decision you wait for from the user, in the user's language, one short line.`
+export const USAGE_PROMPT = `The user watches a live task-progress pane fed by the ${PROGRESS_TOOL} tool. For any work of 2 or more steps, call it first with the full ordered list, then call it again every time a step starts (in_progress) or finishes (completed) and whenever the plan changes, also in the middle of long runs of tool calls. Keep exactly one task in_progress. Keep every task as its own entry for the whole job: never merge finished tasks into one line and never rename them; a finished task stays in the list as completed, and each call changes statuses only, adding tasks at the end or in place. When the list has more than 6 tasks or several parts, give each task a parent, the short name of its part, and keep the parents the same from call to call. Never leave the list stale: when the work is done, mark every task completed. When you follow a plan file, tick its - [x] boxes as you finish each step, so the pane's plan view stays current. Pass next with the next step or the decision you wait for from the user, in the user's language, one short line; leave next out when nothing is left to do.`
 
 /** The tool the model sends its task list to (registered at session start as `progress`). */
 export const PROGRESS_TOOL_SPEC = {
@@ -46,7 +46,7 @@ export const PROGRESS_TOOL_SPEC = {
           required: ['subject', 'status'],
         },
       },
-      next: { type: 'string', description: 'One short line in the user\'s language: the next step, or the decision you are waiting for from the user.' },
+      next: { type: 'string', description: 'One short line in the user\'s language: the next step, or the decision you are waiting for from the user. Leave it out when nothing is left to do.' },
     },
     required: ['tasks'],
   },

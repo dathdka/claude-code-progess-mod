@@ -45,6 +45,7 @@ function compare(a: SessionRow, b: SessionRow): number {
 /** The other interactive sessions, waiting ones first. The own session is the pane's main content, not a row. */
 export function buildRows(selfId: string, entries: readonly RegistryEntry[], records: readonly ProgressRecord[]): SessionRow[] {
   const byId = new Map(records.map(r => [r.sessionId, r]))
+  const own = entries.find(e => e.sessionId === selfId)
 
   return entries
     .filter(e => e.sessionId !== selfId && e.kind === INTERACTIVE)
@@ -71,6 +72,7 @@ export function buildRows(selfId: string, entries: readonly RegistryEntry[], rec
         waitKind: isAsking ? ('permission' as const) : isWaiting ? ('answer' as const) : ('' as const),
         waitSince: isAsking ? (r?.waitingSince ?? e.statusSince) : isWaiting ? e.statusSince : 0,
         waitFor: isWaiting ? waitForOf(r) : '',
+        ...(e.isFromApp && own !== undefined && own.account === e.account ? { isInSidebar: true as const } : {}),
         ...(r?.files === undefined ? {} : { files: r.files }),
       }
     })

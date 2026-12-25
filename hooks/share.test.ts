@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { CURRENT_MAX, EMPTY_RESUME, RECORD_VERSION, TEXT_MAX, parseRecord, parseRegistry, progressRecord } from './share'
+import { CURRENT_MAX, EMPTY_RESUME, RECORD_VERSION, TEXT_MAX, nextStep, parseRecord, parseRegistry, progressRecord } from './share'
 
 const ITEMS = [
   { id: '0', label: 'first', status: 'completed' },
@@ -50,6 +50,7 @@ test('parseRegistry reads a session file and fills what is missing', () => {
     sessionId: 'abc',
     name: 'Sync giá AI',
     isUserNamed: false,
+    isFromApp: false,
     kind: 'interactive',
     status: 'idle',
     statusUpdatedAt: 7000,
@@ -61,6 +62,7 @@ test('parseRegistry reads a session file and fills what is missing', () => {
     pid: 42,
     name: 'Sync giá AI',
     isUserNamed: false,
+    isFromApp: false,
     kind: 'interactive',
     status: 'idle',
     statusSince: 7000,
@@ -71,6 +73,7 @@ test('parseRegistry reads a session file and fills what is missing', () => {
     pid: 1,
     name: '',
     isUserNamed: false,
+    isFromApp: false,
     kind: '',
     status: '',
     statusSince: 0,
@@ -137,4 +140,24 @@ test('the tool of a permission ask is read back, and only with the ask', () => {
 test('parseRegistry tells a name the user gave from one Claude Code made up', () => {
   const entry = (nameSource: string) => parseRegistry(JSON.stringify({ pid: 1, sessionId: 'z', name: 'a', nameSource }))
   expect([entry('user')?.isUserNamed, entry('auto')?.isUserNamed]).toEqual([true, false])
+})
+
+test('a line that only says nothing is left is no next step, and one that goes on is', () => {
+  for (const line of ['Xong, không còn việc nào', 'Không còn việc nào', 'không còn việc gì nữa.', 'Hết việc', 'Đã xong', 'Done.', 'Done, nothing left to do', 'Xong, không còn việc nào'.normalize('NFD')]) {
+    expect([line, nextStep(line)]).toEqual([line, ''])
+  }
+  for (const line of ['Chờ review và merge MR !1500 vào test', 'Xong, chờ bạn merge', 'Không còn việc nào, chờ bạn merge', 'Xong phần A, làm phần B', 'Done with A, start B', '']) {
+    expect(nextStep(line)).toBe(line)
+  }
+})
+
+test('a record an older version wrote loses a next step that says nothing is left', () => {
+  const raw = (next: string) => JSON.stringify({ v: RECORD_VERSION, sessionId: 's1', done: 7, total: 7, current: '', updatedAt: 1, next })
+  expect(parseRecord(raw('Xong, không còn việc nào'))?.next).toBeUndefined()
+  expect(parseRecord(raw('Chờ bạn merge'))?.next).toBe('Chờ bạn merge')
+})
+
+test('the registry tells a session the desktop app started', () => {
+  const of = (entrypoint: string) => parseRegistry(JSON.stringify({ sessionId: 's1', pid: 1, entrypoint }))?.isFromApp
+  expect([of('claude-desktop'), of('cli')]).toEqual([true, false])
 })

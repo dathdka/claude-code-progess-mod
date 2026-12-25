@@ -36,7 +36,8 @@ export function bandTree(ui: Ui, waiting: string, card: readonly string[]) {
 export async function renderBand($: EngineInterface, e: RenderInput<'AbovePrompt'>, resumeAfterMs: number) {
   const now = await $.clock.now()
   const width = e.props.bodyColumns
-  const waiting = waitingLine(await read($, sessions), now, width)
+  // in the desktop app the pane beside the chat lists the same sessions
+  const waiting = e.surface === 'desktop' ? '' : waitingLine(await read($, sessions), now, width)
   // a turn can start without a prompt (a background task, a wake-up): the card is for an idle session only
   // the pane's card tells more: this one stands in while the pane does not show it
   const card = e.props.isWorking || isDrawnLately(now) ? [] : cardLines(await read($, resumeAtom), now, width, resumeAfterMs)

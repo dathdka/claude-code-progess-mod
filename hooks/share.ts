@@ -38,6 +38,8 @@ export type RegistryEntry = {
   status: string
   statusSince: number
   startedAt: number
+  /** Started by the desktop app, whose sidebar lists it. */
+  isFromApp: boolean
   /** The user gave the name; false for one Claude Code made up. */
   isUserNamed: boolean
   /** The label of the account directory it was read from; set by the reader, not by `parseRegistry`. */
@@ -91,11 +93,19 @@ const plain = (value: string): string => value.replace(CONTROL_CHARS, ' ')
 const optionalText = (value: unknown): string | undefined =>
   typeof value === 'string' && value !== '' ? truncate(plain(value), TEXT_MAX) : undefined
 
+const APP_ENTRYPOINT = 'claude-desktop'
+/** A whole line that only says the work is over; one that goes on ("…, chờ bạn merge") is a next step. */
+const NOTHING_LEFT = /^(?:(?:đã )?xong(?: hết| rồi)?|(?:(?:đã )?xong(?: hết| rồi)?[\s,.:;–-]+)?(?:không còn (?:việc|bước)(?: nào| gì)?(?: nữa)?|hết việc(?: rồi)?)|(?:(?:all )?done[\s,.:;–-]+)?(?:nothing (?:left|more)(?: to do)?|no (?:next|further|more) steps?)|(?:all )?done)[\s.!]*$/i
+
+/** The next step a session named; '' for a line that says there is none, which would leave the session waiting for nobody. */
+export const nextStep = (line: string): string => (NOTHING_LEFT.test(line.normalize('NFC').trim()) ? '' : line)
+
 /** Each resume field is checked alone: a bad one is left out, the record kept. */
 function parseResume(o: Record<string, unknown>): Partial<ProgressRecord> {
   const lastPrompt = optionalText(o.lastPrompt)
   const reply = optionalText(o.reply)
-  const next = optionalText(o.next)
+  // older versions of the mod write the line as it was said
+  const next = optionalText(nextStep(text(o.next)))
   const isAsking = o.waiting === 'permission' && isCount(o.waitingSince)
   const waitingTool = isAsking ? optionalText(o.waitingTool) : undefined
   const files = parseFiles(o.files)
@@ -136,5 +146,6 @@ export function parseRegistry(raw: string): RegistryEntry | undefined {
     status: plain(text(o.status)),
     statusSince: isCount(o.statusUpdatedAt) ? o.statusUpdatedAt : 0,
     startedAt: isCount(o.startedAt) ? o.startedAt : 0,
+    isFromApp: text(o.entrypoint) === APP_ENTRYPOINT,
   }
 }

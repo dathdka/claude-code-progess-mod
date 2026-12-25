@@ -11,6 +11,7 @@ const entry = (over: Partial<RegistryEntry>): RegistryEntry => ({
   pid: 1,
   name: 'alpha',
   isUserNamed: false,
+  isFromApp: false,
   kind: 'interactive',
   status: 'busy',
   statusSince: 0,
@@ -175,4 +176,15 @@ test('what a session waits for: the tool of a permission ask, else the next step
   expect(waitFor('idle', { reply: 'r' })).toBe('Đang dở: doing it')
   expect(waitFor('idle', { current: '' })).toBe('Chờ câu trả lời của bạn')
   expect(waitFor('busy', { next: 'n' })).toBe('')
+})
+
+test('the sidebar lists the sessions the app started in the own account, and no others', () => {
+  const others = [
+    entry({ sessionId: 'app', account: 'A', isFromApp: true }),
+    entry({ sessionId: 'cli', account: 'A' }),
+    entry({ sessionId: 'other', account: 'B', isFromApp: true }),
+  ]
+  const listed = (entries: RegistryEntry[]) => buildRows('me', entries, []).filter(r => r.isInSidebar).map(r => r.sessionId)
+  expect(listed([entry({ sessionId: 'me', account: 'A' }), ...others])).toEqual(['app'])
+  expect(listed(others)).toEqual([])
 })
