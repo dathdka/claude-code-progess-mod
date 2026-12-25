@@ -7,7 +7,7 @@ Claude Code mod: a pane that tracks the session's todo/task list with a progress
 - Claude's `TodoWrite` and `TaskCreate`/`TaskUpdate`/`TaskList` calls are picked up automatically.
 - The mod also registers its own tool, `mcp__task-progress__progress`, so the pane works in sessions without those tools. The model sends the full list `{ tasks: [{ subject, status, parent? }] }` at the start of multi-step work and again when a step starts or finishes.
 
-## The pane (v0.26.0)
+## The pane (v0.27.0)
 
 From top to bottom:
 
@@ -42,6 +42,8 @@ A short pane closes blank rows first, then drops the finished sessions, the repo
 The scene is a pixel-art citadel (an Erdtree at sunset behind a great citadel). The citadel has 16 windows, all dark at rest; they light up as tasks finish and all glow when the list is done. The scene is 96 columns x 16 rows, cropped around the centre in narrower panes and from the top in shorter ones; a pane that is too small shows the text layout alone.
 
 In Ghostty and kitty the scene is a painting instead (v0.13.0, by night since v0.22.0): the same citadel in full detail, drawn by the terminal from `assets/citadel/NN.png`, where `NN` is the number of lit window groups (0 to 16, the great tower last). Its foot fades into the pane's background. It keeps its 5:2 shape in the terminal's own cell size, 6 to 16 rows tall (up to 20 in a pane with rows to spare), and is centred when that makes it narrower than the pane. Inside tmux, over ssh, in other terminals and in panes too small for it, the cell-art scene above is drawn.
+
+In the Code tab of the Claude desktop app (v0.27.0) the pane stands on the app's monospaced cells and shows the same painting as a still picture: its windows light as tasks finish, but nothing in it moves or takes the pointer, and the knight's tab lists its figures without their pictures. The rest of the pane works as in a terminal. VS Code and the mobile apps show the text layout alone.
 
 #### What lives in the painting (v0.21.0, painted since v0.22.0)
 

@@ -12,6 +12,7 @@ import { withCouncil } from './councilview'
 import { flowRows, lensCard, levelRow, mapLines, nextRows, listLines, repoLines, section, segmentLines, sessionLines } from './blocks'
 import { noteDrawn, returnCard } from './away'
 import { DEFAULT_COLUMNS, PANE, SIDE_PADDING, STALE_CALLS } from './constants'
+import { paneUi } from './desktop'
 import { flowLines, flowNote, openingLines } from './flow'
 import type { FlowLine } from './flow'
 import { foeCount } from './foe'
@@ -362,7 +363,7 @@ async function alertRows($: EngineInterface, ui: Ui, now: number, width: number)
 /** The open view's rows in the `rows` it got. */
 async function viewBody($: EngineInterface, ui: Ui, open: View, rows: number, width: number, surface: RenderInput<'Pane'>['surface']) {
   const { Box } = ui
-  if (open.kind === 'knight') return knightBody($, ui, open.rows, width)
+  if (open.kind === 'knight') return knightBody($, ui, open.rows, width, surface)
   if (open.kind === 'flow') {
     return (
       <Box flexDirection="column" flexGrow={1} marginTop={1} overflowY="scroll">
@@ -380,7 +381,7 @@ async function viewBody($: EngineInterface, ui: Ui, open: View, rows: number, wi
 
 /** The pane's drawing: the scene, what to do next, the tabs over a thin bar, the return card, the open view's list, the other sessions in groups, what is under watch, the repositories, the quota and the automation level. */
 export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
-  const ui = $.ui.resolve(e)
+  const ui = paneUi($, e)
   const { Box, Text } = ui
   const now = await $.clock.now()
   const items = [...(await read($, todos)), ...(await read($, tasks))]
@@ -421,7 +422,7 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
   const { filled, rest } = barParts(open.total === 0 ? 0 : (open.done / open.total) * 100, inner)
 
   return (
-    <Box flexDirection="column" backgroundColor={COLORS.card} height={height}>
+    <Box {...(e.surface === 'desktop' ? { mono: true } : {})} flexDirection="column" backgroundColor={COLORS.card} height={height}>
       {scene.node}
       <Box flexDirection="column" flexGrow={1} paddingX={SIDE_PADDING} paddingY={1}>
         {advice !== undefined && nextRows(ui, nextLines(advice, inner), target => openAdvice($, target, parts.rows))}
