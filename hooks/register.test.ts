@@ -2630,7 +2630,7 @@ test('in the desktop app the pane leaves the own quota and the session\'s reposi
   const shown = async (surface: 'terminal' | 'desktop') => {
     const ui = await $.ui.mount({ plugin: 'task-progress', surface, component: 'Pane', props: { ...PANE_PROPS, bodyColumns: 60, scroll: { bodyRows: 60 } } as never, requestId: 'task-progress' })
     const found = []
-    for (const text of [/^Hạn mức /, /Context/, /^B 5 giờ/, /svc-a/, /svc-b/]) if ((await ui.find({ type: 'Text', text })) !== undefined) found.push(text.source)
+    for (const text of [/^Hạn mức /, /Context/, /^A 5 giờ/, /^B 5 giờ/, /svc-a/, /svc-b/]) if ((await ui.find({ type: 'Text', text })) !== undefined) found.push(text.source)
     await ui.unmount()
 
     return found
@@ -2638,10 +2638,43 @@ test('in the desktop app the pane leaves the own quota and the session\'s reposi
   expect(await shown('terminal')).toEqual(['^Hạn mức ', 'Context', 'svc-a', 'svc-b'])
   expect(await shown('desktop')).toEqual(['svc-b'])
 
+  disk.put(`${ROOT}/task-progress/account.quota`, quotaFile(35))
+  await clock.advance(POLL_MS)
+  // one account: the app shows it
+  expect(await shown('desktop')).toEqual(['svc-b'])
   disk.put(`${HOME}/.claude-b/task-progress/account.quota`, quotaFile(63))
   await clock.advance(POLL_MS)
-  expect(await shown('desktop')).toEqual(['^Hạn mức ', '^B 5 giờ', 'svc-b'])
+  expect(await shown('desktop')).toEqual(['^Hạn mức ', '^A 5 giờ', '^B 5 giờ', 'svc-b'])
 })
+
+for (const { told, by } of [
+  { told: 'the engine', by: (on: On) => (on('session.identity', () => ({ value: { kind: 'oauth-token', accountId: 'id-b' } }) as never), { HOME }) },
+  { told: 'the environment', by: () => ({ HOME, CLAUDE_CODE_ACCOUNT_UUID: 'id-b' }) },
+]) {
+  test(`a session of account B in the directory of A, as ${told} says, leaves the figures of A alone`, async ($, on) => {
+    const clock = mock.clock(on, { now: NOW })
+    on('ui.status', () => ({ value: undefined }))
+    on('session.measure', (_$, e) => ({ changed: e.changed }))
+    mockUsage(on, { value: gaugeUsage(62) })
+    const disk = mockDisk(on, by(on))
+    disk.put(`${HOME}/.claude.json`, JSON.stringify({ oauthAccount: { accountUuid: 'id-a' } }))
+    disk.put(`${HOME}/.claude-b/.claude.json`, JSON.stringify({ oauthAccount: { accountUuid: 'id-b' } }))
+    disk.put(`${ROOT}/task-progress/account.quota`, quotaFile(35))
+    await boot($)
+    await clock.settle()
+    await $.session.measure(measured(33))
+    expect(JSON.parse(disk.files.get(`${HOME}/.claude-b/task-progress/account.quota`) ?? '{}').rateLimits[0].percentUsed).toBe(33)
+    expect(disk.files.get(`${ROOT}/task-progress/account.quota`)).toBe(quotaFile(35))
+    // its record stays where the sessions are, and says whose it is
+    expect(JSON.parse(disk.files.get(`${ROOT}/task-progress/${SELF}.json`) ?? '{}').account).toBe('B')
+
+    await clock.advance(POLL_MS)
+    const ui = await mountOverview($)
+    expect(await ui.find({ type: 'Text', text: /B 5 giờ +33%/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^A 5 giờ 35%/ })).toBeDefined()
+    await ui.unmount()
+  })
+}
 
 /** The quota section as drawn: its title and the rows under it. */
 async function quotaLines(ui: Awaited<ReturnType<typeof mountOverview>>): Promise<string[]> {

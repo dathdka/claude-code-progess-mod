@@ -30,7 +30,7 @@ import { appliedPlans, openPhase, showView } from './planstate'
 import { planLines, shownFocus } from './planview'
 import { prodText } from './prodgate'
 import { timingText } from './progress'
-import { QUOTA_FRAME_ROWS, otherQuotaRows, ownLimits, quotaRowsFor } from './quota'
+import { QUOTA_FRAME_ROWS, accountRows, otherQuotaRows, ownLimits, quotaRowsFor } from './quota'
 import { besideOwnRepo, visibleRepos } from './repos'
 import { knightBody, knightRowsNow } from './knightpane'
 import { knightCard, knightLine } from './knightview'
@@ -224,13 +224,13 @@ function headerRow($: EngineInterface, ui: Ui, views: readonly View[], open: Vie
 
 const QUOTA_TITLE = 'Hạn mức'
 
-/** The quota section: the session's own figures and one line per other account, and the rows it takes from the pane before anything else gets some. The own windows carry their account's label once another account is shown. The desktop app shows the own figures itself, so there the other accounts stand alone. */
+/** The quota section: the session's own figures and one line per other account, and the rows it takes from the pane before anything else gets some. The own windows carry their account's label once another account is shown. The desktop app shows the context and the own quota itself, so there the section is for comparing accounts: a line each, and none with one account. */
 async function quotaOf($: EngineInterface, now: number, inner: number, bodyRows: number, isDesktop: boolean) {
   const readings = (await read($, gauges))?.readings ?? { context: undefined, limits: [] }
   const known = await read($, quotas)
   const others = otherQuotaRows(known, now, inner)
   if (isDesktop) {
-    const lines = quotaRowsFor(others, bodyRows)
+    const lines = others.length === 0 ? [] : quotaRowsFor(accountRows(known, now, inner), bodyRows)
 
     return { lines, note: '', rows: lines.length === 0 ? 0 : lines.length + QUOTA_FRAME_ROWS }
   }

@@ -161,3 +161,9 @@ test('the registry tells a session the desktop app started', () => {
   const of = (entrypoint: string) => parseRegistry(JSON.stringify({ sessionId: 's1', pid: 1, entrypoint }))?.isFromApp
   expect([of('claude-desktop'), of('cli')]).toEqual([true, false])
 })
+
+test('the label of the signed-in account goes through a record, anything else is left out', () => {
+  expect(parseRecord(JSON.stringify(progressRecord('s1', [], 5, EMPTY_RESUME, [], 'B')))?.account).toBe('B')
+  expect(parseRecord(JSON.stringify({ ...progressRecord('s1', [], 5), account: 'not a label' }))?.account).toBeUndefined()
+  expect('account' in progressRecord('s1', [], 5)).toBe(false)
+})

@@ -68,11 +68,11 @@ export function buildRows(selfId: string, entries: readonly RegistryEntry[], rec
         done,
         total,
         current: r?.current ?? '',
-        account: e.account ?? '',
+        account: r?.account ?? e.account ?? '',
         waitKind: isAsking ? ('permission' as const) : isWaiting ? ('answer' as const) : ('' as const),
         waitSince: isAsking ? (r?.waitingSince ?? e.statusSince) : isWaiting ? e.statusSince : 0,
         waitFor: isWaiting ? waitForOf(r) : '',
-        ...(e.isFromApp && own !== undefined && own.account === e.account ? { isInSidebar: true as const } : {}),
+        ...(e.isFromApp && own !== undefined && own.account === e.account && byId.get(selfId)?.account === r?.account ? { isInSidebar: true as const } : {}),
         ...(r?.files === undefined ? {} : { files: r.files }),
       }
     })

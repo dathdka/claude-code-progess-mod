@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { DEFAULT_ACCOUNTS, labelOf, parseAccounts, withOwnDir } from './accounts'
+import { DEFAULT_ACCOUNTS, labelOf, parseAccounts, signedInId, withOwnDir } from './accounts'
 
 const HOME = '/home/me'
 
@@ -31,4 +31,9 @@ test('labelOf finds a directory with or without a trailing slash, else empty', (
   const accounts = [{ dir: '/home/me/.claude-b', label: 'B' }]
   expect(labelOf(accounts, '/home/me/.claude-b/')).toBe('B')
   expect(labelOf(accounts, '/elsewhere')).toBe('')
+})
+
+test('a configuration file tells the account it is signed in to', () => {
+  expect(signedInId('{"oauthAccount":{"accountUuid":"u-1"},"x":1}')).toBe('u-1')
+  for (const none of [undefined, '', '{', 'null', '{}', '{"oauthAccount":null}', '{"oauthAccount":{"accountUuid":7}}']) expect(signedInId(none)).toBeUndefined()
 })

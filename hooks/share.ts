@@ -1,4 +1,5 @@
 import type { EditedFile, Item, Resume } from '../types'
+import { LABEL } from './accounts'
 import { truncate } from './style'
 import { parseFiles } from './territory'
 
@@ -25,6 +26,8 @@ export type ProgressRecord = {
   /** The tool the open permission dialog asks about; its name alone, never its input. */
   waitingTool?: string
   lastTurnAt?: number
+  /** The label of the account the session is signed in to, when it could tell: sessions of two accounts may share a directory. */
+  account?: string
   /** The files the session edited lately; older versions of the mod ignore them. */
   files?: EditedFile[]
 }
@@ -58,7 +61,7 @@ function resumeFields(r: Resume): Partial<ProgressRecord> {
   }
 }
 
-export function progressRecord(sessionId: string, items: ReadonlyArray<Item>, now: number, resume: Resume = EMPTY_RESUME, files: readonly EditedFile[] = []): ProgressRecord {
+export function progressRecord(sessionId: string, items: ReadonlyArray<Item>, now: number, resume: Resume = EMPTY_RESUME, files: readonly EditedFile[] = [], account?: string): ProgressRecord {
   const current = items.find(i => i.status === 'in_progress')?.label ?? ''
 
   return {
@@ -69,6 +72,7 @@ export function progressRecord(sessionId: string, items: ReadonlyArray<Item>, no
     current: truncate(current, CURRENT_MAX),
     updatedAt: now,
     ...resumeFields(resume),
+    ...(account === undefined ? {} : { account }),
     ...(files.length === 0 ? {} : { files: [...files] }),
   }
 }
@@ -118,6 +122,7 @@ function parseResume(o: Record<string, unknown>): Partial<ProgressRecord> {
     ...(isAsking ? { waiting: 'permission' as const, waitingSince: o.waitingSince as number } : {}),
     ...(waitingTool === undefined ? {} : { waitingTool }),
     ...(isCount(o.lastTurnAt) ? { lastTurnAt: o.lastTurnAt } : {}),
+    ...(typeof o.account === 'string' && LABEL.test(o.account) ? { account: o.account } : {}),
     ...(files === undefined ? {} : { files }),
   }
 }
