@@ -4,8 +4,8 @@ import { FIGURES, FIGURE_MARGIN, GRID_STEP, IDLE_FRAMES, IDLE_UNIT, STRIKE_FRAME
 import type { FigureName } from './figures'
 import type { Zone } from './towers'
 
-/** A figure as its file has it: the picture, and per frame how far each point of a grid has moved. */
-export type Figure = { name: FigureName; rgba: Uint8Array; idle: Int8Array[]; strike: Int8Array[] }
+/** A figure as its file has it: the picture, and per frame how far each point of a grid has moved. `size` = the picture's own, when it is finer than the scene. */
+export type Figure = { name: FigureName; size?: { width: number; height: number }; rgba: Uint8Array; idle: Int8Array[]; strike: Int8Array[] }
 /** One who stands in the painting. `strikeAt` = when its last blow, or the last blow on it, began; `comesAt` and `fallsAt` = when it forms out of embers and when it falls into them; 0 for none. `glow` colours what its blade leaves in the air; the one that is hit has none. */
 export type Champion = { figure: Figure; seat: 'left' | 'right'; strikeAt: number; comesAt: number; fallsAt: number; glow: Rgb | null }
 /** What a figure does and the frame of it; nothing is left of it once it has fallen. */
@@ -128,13 +128,13 @@ export function championPatch(view: View, champion: Champion): Patch | undefined
 }
 
 /** The picture at the size of the view, each pixel the mean of those it covers. */
-function fitOf({ name, rgba }: Figure, scale: number): Picture {
+function fitOf({ name, rgba, size }: Figure, scale: number): Picture {
   const key = `${name}@${scale}`
   const kept = fits.get(key)
   if (kept !== undefined) return kept
-  const { width: from, height: tall } = FIGURES[name]
-  const width = Math.max(1, Math.round(from * scale))
-  const height = Math.max(1, Math.round(tall * scale))
+  const { width: from, height: tall } = size ?? FIGURES[name]
+  const width = Math.max(1, Math.round(FIGURES[name].width * scale))
+  const height = Math.max(1, Math.round(FIGURES[name].height * scale))
   const out = new Uint8Array(width * height * RGBA)
   for (let y = 0; y < height; y += 1) {
     const y0 = Math.floor((y * tall) / height)

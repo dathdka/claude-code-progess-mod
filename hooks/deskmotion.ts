@@ -6,7 +6,6 @@ import { SCENE_H, SCENE_W, noise, smooth } from './canvas'
 import type { Rgb } from './canvas'
 import { BLOW_MS, BREATH_FRAME_MS, COMES_MS, FADE_FRAMES, FALLS_MS } from './champion'
 import type { Champion } from './champion'
-import { FIRE_CUTS, HOUSE_CUTS, WINDOW_CUTS } from './cuts'
 import type { Cut } from './cuts'
 import { areaOf } from './deskfigures'
 import type { SheetKind } from './deskfigures'
@@ -21,6 +20,7 @@ import { BOLT_EVERY_MS, BOLT_MS, CLEARS_MS, COMES_MS as STORM_COMES_MS, LANES, L
 import type { Signs } from './sky'
 import type { Stage } from './stage'
 import { INDOORS } from './towers'
+import { WINDOWS } from './world'
 
 /**
  * What moves in the painting in the desktop app. The app repaints no picture in place as a terminal does, but plays the CSS animations of an SVG by itself:
@@ -28,12 +28,14 @@ import { INDOORS } from './towers'
  */
 
 type Point = { x: number; y: number }
-/** assets/desk/pictures.json: small pictures as base64 in the order of cuts.ts, COLORS and TITLES, and the middle of each window group. */
-export type DeskPictures = { houses: string[]; fires: string[]; windows: string[]; bursts: string[]; titles: Array<{ webp: string; width: number; height: number }>; targets: Point[] }
+/** A small picture as base64 and where it lies in the painting. */
+export type Placed = Cut & { webp: string }
+/** assets/desk/pictures.json: small pictures in the order of cuts.ts, COLORS and TITLES, the middle of each window group, and in how many parts each figure's frames are kept. */
+export type DeskPictures = { sheets: Record<string, number>; houses: Placed[]; fires: Placed[]; windows: Placed[]; bursts: string[]; titles: Array<{ webp: string; width: number; height: number }>; targets: Point[] }
 /** A layer: `name` tells it from what stood there before, `make` its markup as of `now`. */
 export type Layer = { slot: string; name: string; alt: string; make: (now: number) => string }
-/** One of the pictures of a figure, base64; undefined while it cannot be read. */
-export type SheetOf = (name: FigureName, kind: SheetKind) => string | undefined
+/** The frames of a figure, base64, in the parts that fit into an Svg each; undefined while one cannot be read. */
+export type SheetOf = (name: FigureName, kind: SheetKind) => readonly string[] | undefined
 
 const WAX: Rgb = [255, 140, 44]
 const GOLD: Rgb = [255, 206, 104]
@@ -65,7 +67,7 @@ function svg(css: string, body: string): string {
 }
 
 /** A small picture where it was cut from the painting. */
-const cutImage = ({ x, y, width, height }: Cut, webp: string): string => `<image x="${x}" y="${y}" width="${width}" height="${height}" preserveAspectRatio="none" href="data:image/webp;base64,${webp}"/>`
+const cutImage = ({ x, y, width, height, webp }: Placed): string => `<image x="${x}" y="${y}" width="${width}" height="${height}" preserveAspectRatio="none" href="data:image/webp;base64,${webp}"/>`
 
 /** Light that thins out from its middle, for circles filled with `url(#id)`. */
 function light(id: string, color: Rgb, power = 2): string {
@@ -77,32 +79,44 @@ function light(id: string, color: Rgb, power = 2): string {
 /** Keyframes from a value for each share of the time. */
 const frames = (name: string, steps: readonly [number, string][]): string => `@keyframes ${name}{${steps.map(([at, css]) => `${n1(at * 100)}%{${css}}`).join('')}}`
 
+const placed = (picture: Placed | undefined): string => (picture === undefined ? '' : cutImage(picture))
+
+// ---- the painting
+
+/** The painting itself, finer and in more colours than the one a terminal gets. */
+export const castleLayer = (lit: number, avif: string): Layer => ({
+  slot: 'castle',
+  name: String(lit),
+  alt: `Citadel, ${lit} of ${WINDOWS.length} windows lit`,
+  make: () => svg('', `<image width="${SCENE_W}" height="${SCENE_H}" preserveAspectRatio="none" href="data:image/avif;base64,${avif}"/>`),
+})
+
 // ---- the village
 
 export function villageLayer({ houses }: Stage, pictures: DeskPictures): Layer[] {
   if (houses.length === 0) return []
   const lots = houses.map(h => h.lot).sort((a, b) => a.y + a.height - b.y - b.height)
 
-  return [{ slot: 'village', name: lots.map(l => l.index).join(), alt: 'Làng', make: () => svg('', lots.map(l => cutImage(HOUSE_CUTS[l.index] ?? l, pictures.houses[l.index] ?? '')).join('')) }]
+  return [{ slot: 'village', name: lots.map(l => l.index).join(), alt: 'Làng', make: () => svg('', lots.map(l => placed(pictures.houses[l.index])).join('')) }]
 }
 
 // ---- the towers' lights
 
-function beacon(seat: number, cut: Cut, webp: string): string {
+function beacon(seat: number, cut: Placed): string {
   const { x, y, width, height } = cut
   const late = `animation-delay:-${ms(seat * 325)}`
   const halo = `<circle class="halo" style="${late}" cx="${x + width / 2}" cy="${y + height / 2}" r="46" fill="url(#wax)"/>`
-  if (INDOORS.has(seat)) return `${halo}<g class="inside" style="${late}">${cutImage(cut, webp)}</g>`
+  if (INDOORS.has(seat)) return `${halo}<g class="inside" style="${late}">${cutImage(cut)}</g>`
   // the iron basket stands still under the flame
   const basket = y + height * 0.7
   const part = (id: string, top: number, tall: number): string => `<clipPath id="${id}"><rect x="${x - 12}" y="${top}" width="${width + 24}" height="${tall}"/></clipPath>`
 
-  return `${halo}${part(`b${seat}`, basket, height)}${part(`f${seat}`, y - 20, basket - y + 20)}<g clip-path="url(#b${seat})">${cutImage(cut, webp)}</g>
-<g clip-path="url(#f${seat})"><g class="flame" style="${late};transform-origin:${n1(x + width / 2)}px ${n1(basket)}px">${cutImage(cut, webp)}</g></g>`
+  return `${halo}${part(`b${seat}`, basket, height)}${part(`f${seat}`, y - 20, basket - y + 20)}<g clip-path="url(#b${seat})">${cutImage(cut)}</g>
+<g clip-path="url(#f${seat})"><g class="flame" style="${late};transform-origin:${n1(x + width / 2)}px ${n1(basket)}px">${cutImage(cut)}</g></g>`
 }
 
-function candles(seat: number, cut: Cut, webp: string): string {
-  return `<g class="candle" style="animation-delay:-${ms(seat * 325)}"><circle cx="${cut.x + cut.width / 2}" cy="${cut.y + cut.height / 2}" r="20" fill="url(#wax)" opacity=".45"/>${cutImage(cut, webp)}</g>`
+function candles(seat: number, cut: Placed): string {
+  return `<g class="candle" style="animation-delay:-${ms(seat * 325)}"><circle cx="${cut.x + cut.width / 2}" cy="${cut.y + cut.height / 2}" r="20" fill="url(#wax)" opacity=".45"/>${cutImage(cut)}</g>`
 }
 
 export function lightsLayer({ towers, isMoving }: Stage, pictures: DeskPictures): Layer[] {
@@ -122,11 +136,10 @@ export function lightsLayer({ towers, isMoving }: Stage, pictures: DeskPictures)
     name: `${isMoving}:${lit.map(t => `${t.seat}${t.light}`).join()}`,
     alt: 'Ánh đèn trên tháp',
     make: () => svg(css, light('wax', WAX) + lit.map(({ seat, light: kind }) => {
-      const cut = (kind === 'beacon' ? FIRE_CUTS : WINDOW_CUTS)[seat]
-      const webp = (kind === 'beacon' ? pictures.fires : pictures.windows)[seat]
-      if (cut === undefined || webp === undefined) return ''
+      const cut = (kind === 'beacon' ? pictures.fires : pictures.windows)[seat]
+      if (cut === undefined) return ''
 
-      return kind === 'beacon' ? beacon(seat, cut, webp) : candles(seat, cut, webp)
+      return kind === 'beacon' ? beacon(seat, cut) : candles(seat, cut)
     }).join('')),
   }]
 }
@@ -272,29 +285,62 @@ export const sheetFor = (kind: Doing['kind']): SheetKind | undefined => (kind ==
 
 const SHEET_FRAMES: Readonly<Record<SheetKind, number>> = { idle: IDLE_FRAMES, strike: STRIKE_FRAMES, fade: FADE_FRAMES }
 
-/** A figure: a sheet of its frames drawn past a window one frame large. Undefined when its sheet is not there. */
-export function championLayer(champion: Champion, isMoving: boolean, now: number, sheetOf: SheetOf): Layer | undefined {
+/** A part of a figure's frames stays this much longer than its last one: the next part is another Svg, whose clock may be a little behind. */
+const OVERLAP_MS = 40
+
+/** When each frame of a part shows, as keyframes over all `count` frames: `first` is the part's first one, `own` how many it has. Outside its time a part is clear. */
+function filmOf(first: number, own: number, count: number, tall: number, lasts: number): string {
+  const steps = range(own).map((i): [number, string] => [(first + i) / count, `opacity:1;transform:translateY(-${tall * i}px)`])
+  const last = first + own
+  const hidden = `opacity:0;transform:translateY(-${tall * (own - 1)}px)`
+  const before: [number, string][] = first === 0 ? [] : [[0, 'opacity:0']]
+  // the last frame holds to the end
+  const after: [number, string][] = last === count ? [[1, steps.at(-1)?.[1] ?? '']] : [[last / count + OVERLAP_MS / lasts, hidden], [1, hidden]]
+
+  return `@keyframes play{${[...before, ...steps, ...after].map(([at, css]) => `${n3(at * 100)}%{${css}}`).join('')}}`
+}
+
+/** A figure: its frames drawn past a window one frame large, each part of them in an Svg of its own. None when they are not there. */
+export function championLayers(champion: Champion, isMoving: boolean, now: number, sheetOf: SheetOf): Layer[] {
   const { kind, at } = doingOf(champion, now, isMoving)
   const { name } = champion.figure
   const sheet = sheetFor(kind)
-  const avif = sheet === undefined ? undefined : sheetOf(name, sheet)
-  if (sheet === undefined || avif === undefined) return undefined
+  const parts = sheet === undefined ? undefined : sheetOf(name, sheet)
+  if (sheet === undefined || parts === undefined) return []
   const { x, y, width, height } = areaOf(name, sheet)
   const count = SHEET_FRAMES[sheet]
-  const last = `transform:translateY(-${height * (count - 1)}px)`
+  const lasts = { idle: BREATH_MS, strike: BLOW_MS, comes: COMES_MS, falls: FALLS_MS - BLOW_MS, gone: 0 }[kind]
+  const ends = range(parts.length + 1).map(i => Math.round((count * i) / parts.length))
 
-  return {
-    slot: champion.seat === 'left' ? 'knight' : 'dragon',
-    name: `${name}:${kind}:${at}:${isMoving}`,
-    alt: champion.seat === 'left' ? 'Hiệp sĩ' : 'Rồng',
-    make: made => {
-      // `jump-none`: the first and the last frame both show
-      const play = kind === 'idle' ? `${BREATH_MS}ms steps(${count},jump-none) -${ms(made % BREATH_MS)} infinite` : `${kind === 'strike' ? BLOW_MS : kind === 'comes' ? COMES_MS : FALLS_MS - BLOW_MS}ms steps(${count},jump-none) ${ms(at - made)} both`
-      const css = isMoving ? `.sheet{animation:play ${play}${kind === 'comes' ? ' reverse' : ''}}${frames('play', [[0, 'transform:none'], [1, last]])}` : ''
+  return parts.flatMap((avif, i): Layer[] => {
+    const [first, own] = [ends[i]!, ends[i + 1]! - ends[i]!]
+    // at rest only the first frame is seen
+    if (!isMoving && i > 0) return []
 
-      return svg(css, `<svg x="${x}" y="${y}" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><image class="sheet" width="${width}" height="${height * count}" preserveAspectRatio="none" href="data:image/avif;base64,${avif}"/></svg>`)
-    },
-  }
+    return [{
+      slot: `${champion.seat === 'left' ? 'knight' : 'dragon'}-${i}`,
+      name: `${name}:${kind}:${at}:${isMoving}`,
+      alt: champion.seat === 'left' ? 'Hiệp sĩ' : 'Rồng',
+      make: made => {
+        const play = kind === 'idle' ? `${lasts}ms step-end -${ms(made % lasts)} infinite` : `${lasts}ms step-end ${ms(at - made)} both`
+        // out of the embers it comes the other way round
+        const film = kind === 'comes' ? backwards(first, own, count, height, lasts) : filmOf(first, own, count, height, lasts)
+        const css = isMoving ? `.sheet{animation:play ${play}}${film}` : ''
+
+        return svg(css, `<svg x="${x}" y="${y}" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><image class="sheet" width="${width}" height="${height * own}" preserveAspectRatio="none" href="data:image/avif;base64,${avif}"/></svg>`)
+      },
+    }]
+  })
+}
+
+/** The same with the frames from the last to the first. */
+function backwards(first: number, own: number, count: number, tall: number, lasts: number): string {
+  const begins = count - first - own
+  const steps = range(own).map((i): [number, string] => [(begins + i) / count, `opacity:1;transform:translateY(-${tall * (own - 1 - i)}px)`])
+  const before: [number, string][] = begins === 0 ? [] : [[0, 'opacity:0']]
+  const after: [number, string][] = first === 0 ? [[1, 'opacity:1;transform:none']] : [[(begins + own) / count + OVERLAP_MS / lasts, 'opacity:0'], [1, 'opacity:0']]
+
+  return `@keyframes play{${[...before, ...steps, ...after].map(([at, css]) => `${n3(at * 100)}%{${css}}`).join('')}}`
 }
 
 // ---- the foe's bar
@@ -494,7 +540,7 @@ export function layersOf(stage: Stage, show: Show | null, pictures: DeskPictures
     ...stormLayer(omen, isMoving, now),
     ...leavesLayer(omen, isMoving),
     ...lightsLayer(stage, pictures),
-    ...champions.flatMap(c => championLayer(c, isMoving, now, sheetOf) ?? []),
+    ...champions.flatMap(c => championLayers(c, isMoving, now, sheetOf)),
     ...foeLayer(foe, isMoving, now),
     ...(isMoving ? showLayer(show, pictures, champions.find(c => c.seat === 'left')?.glow ?? GOLD) : []),
   ]

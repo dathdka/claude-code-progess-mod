@@ -271,7 +271,7 @@ The figures show in Ghostty and kitty, and in the desktop app (v0.28.0, moving s
 
 Measured in three sessions side by side, Claude Code took about 21% of one core without a knight, 23% with it and 25 to 35% with the dragon too. A contract, a new stage or a first blow takes 50 to 90% for a few seconds: its frames are made then, and kept.
 
-The pictures come from `tools/art/knight`; `tools/gen-knights.py` cuts them out, works out how they move and writes `assets/knights` and `hooks/figures.ts` (needs numpy and Pillow). `python3 tools/gen-desk.py` then makes the frames the desktop app plays, `assets/desk`, with the code that paints them in a terminal (needs bun and Pillow with AVIF; some minutes, or seconds with `--small` for the small pictures alone).
+The pictures come from `tools/art/knight`; `tools/gen-knights.py` cuts them out, works out how they move and writes `assets/knights` and `hooks/figures.ts` (needs numpy and Pillow). `python3 tools/gen-desk.py` then makes the frames the desktop app plays, `assets/desk`, with the code that paints them in a terminal and the painting in finer detail (needs bun, numpy and Pillow with AVIF; `--small` leaves the figures as they are).
 
 ## Night shift (v0.25.0)
 

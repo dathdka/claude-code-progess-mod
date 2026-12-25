@@ -3,17 +3,18 @@
  *
  *     bun tools/gen-desk.ts <folder>
  *
+ * The folder holds the figures as gen-desk.py cut them, ZOOM times as fine as the scene.
  * A picture with alpha is made from what the painter leaves on black and on white.
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { parseTitles } from '../hooks/banner'
-import { SCENE_H, SCENE_W, parseScene, viewOf } from '../hooks/canvas'
+import { SCENE_H, SCENE_W, parseScene, patchSize, viewOf } from '../hooks/canvas'
 import type { Patch } from '../hooks/canvas'
 import { BLOW_MS, BREATH_FRAME_MS, FADE_FRAMES, STRIKE_FRAME_MS, paintChampion, parseFigure } from '../hooks/champion'
 import type { Champion } from '../hooks/champion'
-import { FIRE_CUTS, FIREWORK_SIZE, HOUSE_CUTS, WINDOW_CUTS } from '../hooks/cuts'
+import { FIREWORK_SIZE } from '../hooks/cuts'
 import { areaOf } from '../hooks/deskfigures'
 import type { SheetKind } from '../hooks/deskfigures'
 import { FIGURES, IDLE_FRAMES, STRIKE_FRAMES } from '../hooks/figures'
@@ -27,6 +28,7 @@ import type { LineId } from '../types'
 const ASSETS = join(import.meta.dir, '..', 'assets')
 const FALLS_FRAME_MS = 250
 const SOLID = 255
+const ZOOM = 1.5
 /** The four colours of hooks/fireworks.ts. */
 const BURSTS = [[255, 214, 120], [255, 150, 62], [112, 235, 206], [255, 172, 188]] as const
 const TITLE_GOLD = [255, 214, 128] as const
@@ -47,7 +49,8 @@ function save(raw: Raw, rgba: Uint8Array): void {
 
 /** What `paint` leaves, with its alpha. */
 function lifted(patch: Patch, paint: (on: Uint8Array) => void): Uint8Array {
-  const size = patch.columns * patch.rows * 4
+  const { width, height } = patchSize(view, patch)
+  const size = width * height * 4
   const black = new Uint8Array(size).map((_, i) => (i % 4 === 3 ? SOLID : 0))
   const white = new Uint8Array(size).fill(SOLID)
   paint(black)
@@ -66,11 +69,12 @@ function lifted(patch: Patch, paint: (on: Uint8Array) => void): Uint8Array {
 const joined = (parts: readonly Uint8Array[]): Uint8Array => new Uint8Array(Buffer.concat(parts))
 
 // one cell is one pixel of the scene
-const view = viewOf(SCENE_W, SCENE_H, { width: 1, height: 1 })
+const view = viewOf(SCENE_W, SCENE_H, { width: ZOOM, height: ZOOM })
 
 function sheet(name: FigureName, kind: SheetKind): void {
-  const figure = parseFigure(name, bytesOf('knights', `${name}.bin`))
-  if (figure === undefined) throw new Error(name)
+  const kept = parseFigure(name, bytesOf('knights', `${name}.bin`))
+  if (kept === undefined) throw new Error(name)
+  const figure = { ...kept, size: { width: Math.round(FIGURES[name].width * ZOOM), height: Math.round(FIGURES[name].height * ZOOM) }, rgba: new Uint8Array(readFileSync(join(out!, `${name}.figure`))) }
   const line = /^(.+)-\d$/.exec(name)?.[1] as LineId | undefined
   const base: Champion = { figure, seat: name === 'boss' ? 'right' : 'left', strikeAt: 0, comesAt: 0, fallsAt: 0, glow: name === 'boss' ? null : SCHOOL_GLOW[line === undefined ? 'none' : lineOf(line).school] }
   const { x, y, width, height } = areaOf(name, kind)
@@ -80,22 +84,20 @@ function sheet(name: FigureName, kind: SheetKind): void {
     strike: Array.from({ length: STRIKE_FRAMES }, (_, i) => ({ on: { ...base, strikeAt: 1 }, now: 1 + i * STRIKE_FRAME_MS })),
     fade: Array.from({ length: FADE_FRAMES }, (_, i) => ({ on: { ...base, fallsAt: 1 }, now: 1 + BLOW_MS + i * FALLS_FRAME_MS })),
   }[kind]
-  save({ name: `${name}-${kind}`, width, height, frames: poses.length, group: 'sheet' }, joined(poses.map(({ on, now }) => lifted(patch, to => paintChampion(view, patch, on, now, true, to)))))
+  save({ name: `${name}-${kind}`, ...patchSize(view, patch), frames: poses.length, group: 'sheet' }, joined(poses.map(({ on, now }) => lifted(patch, to => paintChampion(view, patch, on, now, true, to)))))
 }
 
-for (const name of Object.keys(FIGURES) as FigureName[]) {
-  sheet(name, 'idle')
-  sheet(name, 'strike')
+if (!process.argv.includes('--small')) {
+  for (const name of Object.keys(FIGURES) as FigureName[]) {
+    sheet(name, 'idle')
+    sheet(name, 'strike')
+  }
+  sheet('boss', 'fade')
 }
-sheet('boss', 'fade')
 
 const sprites = parseSprites(bytesOf('citadel', 'sprites.bin'))
 const titles = parseTitles(bytesOf('citadel', 'titles.bin'))
 if (sprites === undefined || titles === undefined) throw new Error('the pictures cannot be read')
-for (const [group, cuts, pictures] of [['houses', HOUSE_CUTS, sprites.houses], ['fires', FIRE_CUTS, sprites.fires], ['windows', WINDOW_CUTS, sprites.windows]] as const) {
-  cuts.forEach(({ width, height }, i) => save({ name: `${group}-${i}`, width, height, frames: 1, group }, pictures[i]!))
-}
-
 /** A mask of light in one colour; the brightest points burn white. */
 const tinted = (light: Uint8Array, color: readonly number[], white: number): Uint8Array =>
   new Uint8Array([...light].flatMap(v => [...color.map(c => Math.round(c + (SOLID - c) * white * (v / SOLID) ** 4)), v]))

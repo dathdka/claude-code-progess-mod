@@ -126,7 +126,7 @@ test('a size that is not one is not taken', async ($, on) => {
 })
 
 /** What assets/desk/pictures.json holds, with nothing in the pictures. */
-const PICTURES = encode(new TextEncoder().encode(JSON.stringify({ houses: [], fires: [], windows: [], bursts: [], titles: [], targets: [] })))
+const PICTURES = encode(new TextEncoder().encode(JSON.stringify({ sheets: {}, houses: [], fires: [], windows: [], bursts: [], titles: [], targets: [] })))
 
 test('a press on the sky of the painting plays fireworks as an Svg over it, and the same markup is kept while they last', async ($, on) => {
   on('ui.message', () => ({}) as never)
