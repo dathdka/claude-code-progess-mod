@@ -1,10 +1,11 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, RenderSurface } from 'claude-code'
+import type { EngineInterface, ImageSource, RenderSurface } from 'claude-code'
 
 import type { Item, Knight, LineId } from '../types'
 import { standAsIs } from './champions'
 import { isFigure } from './champion'
 import { editKnight } from './deeds'
+import { cardsOf } from './desktop'
 import { chooseLine, sendToHall } from './knight'
 import { abilityPrompt, knightRows } from './knightview'
 import type { KnightAct, KnightRow } from './knightview'
@@ -72,20 +73,40 @@ export async function pressKnight($: EngineInterface, act: KnightAct): Promise<v
 
 const keyOf = (act: KnightAct): string => `knight-${act.kind}-${act.kind === 'ability' ? act.id : act.kind === 'hall' ? 'now' : act.line}`
 
+const cardFile = (root: string, figure: string): string => `${root}/assets/knights/${figure}.png`
+
+/** How a card's picture is given here: a terminal opens its file, the desktop app gets its bytes; undefined where it cannot be shown. */
+async function cardSources($: EngineInterface, rows: readonly KnightRow[], surface: RenderSurface): Promise<(file: string) => ImageSource | undefined> {
+  if (surface === 'desktop') {
+    const seen = rows.flatMap(r => ('gallery' in r ? r.gallery.filter(g => g.isSeen && isFigure(g.figure)).map(g => cardFile($.plugin.root, g.figure)) : []))
+    const cards = await cardsOf($, seen)
+
+    return file => {
+      const png = cards.get(file)
+
+      return png === undefined ? undefined : { png }
+    }
+  }
+  const isShown = surface === 'terminal' && (await showsPictures($))
+
+  return file => (isShown ? { file, format: 'png' } : undefined)
+}
+
 /** The pictures of one line, the stages not yet seen as empty frames. */
-function gallery($: EngineInterface, ui: Ui, row: Extract<KnightRow, { gallery: unknown }>, width: number, hasPictures: boolean) {
+function gallery($: EngineInterface, ui: Ui, row: Extract<KnightRow, { gallery: unknown }>, width: number, sourceOf: (file: string) => ImageSource | undefined) {
   const { Box, Text } = ui
   const Image = 'Image' in ui ? ui.Image : undefined
   const columns = Math.min(CARD.columns, Math.floor((width - (STAGES - 1) * GAP) / STAGES))
   const rows = Math.round((columns * CARD.rows) / CARD.columns)
-  if (!hasPictures || Image === undefined || rows < 2) return null
+  const sources = row.gallery.map(({ figure, isSeen }) => (isSeen && isFigure(figure) ? sourceOf(cardFile($.plugin.root, figure)) : undefined))
+  if (Image === undefined || rows < 2 || !row.gallery.every(({ figure, isSeen }, i) => !isSeen || !isFigure(figure) || sources[i] !== undefined)) return null
 
   return (
     <Box marginTop={1} gap={GAP} flexShrink={0}>
-      {row.gallery.map(({ figure, isSeen, label }) => (
+      {row.gallery.map(({ figure, isSeen, label }, i) => (
         <Box key={`slot-${figure}`} width={columns} flexDirection="column" alignItems="center" flexShrink={0}>
           <Box width={columns} height={rows} justifyContent="center" alignItems="center" {...(isSeen ? {} : { backgroundColor: COLORS.lens })}>
-            {isSeen && isFigure(figure) ? <Image key={`card-${figure}`} source={{ file: `${$.plugin.root}/assets/knights/${figure}.png`, format: 'png' }} columns={columns} rows={rows} alt={label} /> : <Text color={COLORS.dim}>?</Text>}
+            {sources[i] !== undefined ? <Image key={`card-${figure}`} source={sources[i]} columns={columns} rows={rows} alt={label} /> : <Text color={COLORS.dim}>?</Text>}
           </Box>
           <Text color={isSeen ? COLORS.muted : COLORS.dim}>{label}</Text>
         </Box>
@@ -97,13 +118,12 @@ function gallery($: EngineInterface, ui: Ui, row: Extract<KnightRow, { gallery: 
 /** The knight's tab: it scrolls when the pane is short. */
 export async function knightBody($: EngineInterface, ui: Ui, rows: readonly KnightRow[], width: number, surface: RenderSurface) {
   const { Box, Button } = ui
-  // the pictures are named by their files, which only a terminal opens
-  const hasPictures = surface === 'terminal' && (await showsPictures($))
+  const sourceOf = await cardSources($, rows, surface)
 
   return (
     <Box flexDirection="column" flexGrow={1} marginTop={1} overflowY="scroll">
       {rows.map(row => {
-        if ('gallery' in row) return gallery($, ui, row, width, hasPictures)
+        if ('gallery' in row) return gallery($, ui, row, width, sourceOf)
         const { act } = row
         if (act === undefined) return segmentLines(ui, [row.cells])
 

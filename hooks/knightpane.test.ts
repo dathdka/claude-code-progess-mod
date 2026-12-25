@@ -6,7 +6,8 @@ import type { Knight, TaskStatus } from '../types'
 import { SCENE_H, SCENE_W, encode } from './canvas'
 import { FALLS_MS } from './champion'
 import { FIRE_CUTS, FIREWORK_SIZE, HOUSE_CUTS, WINDOW_CUTS } from './cuts'
-import { figureBytes } from './fakefigure'
+import { standOf } from './desktop'
+import { fakeFigure, figureBytes } from './fakefigure'
 import { FIGURES } from './figures'
 import type { FigureName } from './figures'
 import { essenceAt, newKnight } from './knight'
@@ -14,6 +15,7 @@ import { RISE_MS } from './rise'
 
 const NOW = 1_700_000_000_000
 const SOON = 1100
+const PNG = 'iVBORw0KGgo='
 const FILE = '/home/me/.local/share/task-progress/knight.json'
 const PIXELS = encode(new Uint8Array(768 + SCENE_W * SCENE_H))
 const PICTURES = encode(new Uint8Array([...HOUSE_CUTS, ...FIRE_CUTS, ...WINDOW_CUTS].reduce((sum, c) => sum + c.width * c.height * 4, FIREWORK_SIZE ** 2)))
@@ -62,6 +64,7 @@ function world(on: On, knight: Knight | undefined): World {
 
       return { value: { base64: seen.figureOf(figure as FigureName) } } as never
     }
+    if (path.endsWith('.png')) return { value: { base64: PNG } } as never
     if (path.endsWith('scene.bin')) return { value: { base64: PIXELS } } as never
     if (path.endsWith('sprites.bin')) return { value: { base64: PICTURES } } as never
     const file = seen.files.get(path)
@@ -134,6 +137,36 @@ test('the knight of the file stands in the painting, its name under it, and has 
   expect(await has(/^▸ Chia quân/)).toBe(true)
   expect((await pictures()).filter(k => k.startsWith('card-'))).toEqual(['card-tree-1', 'card-tree-2'])
   await ui.unmount()
+})
+
+test('in the desktop app the knight stands still on the painting, its press opens the tab, and the collection has its pictures', async ($, on) => {
+  const { clock, ui: terminal } = await begin($, on, at(12, { line: 'tree', seen: ['tree-1', 'tree-2'] }), 'dumb')
+  await terminal.unmount()
+  const ui = await $.ui.mount({ plugin: 'task-progress', surface: 'desktop', component: 'Pane', props: { title: 'Task progress', isFocused: true, placement: 'dock', bodyColumns: 75, scroll: { bodyRows: 55 } } as never, requestId: 'task-progress' })
+  await clock.settle()
+  const images = async () => (await ui.findAll({ type: 'Image' })).map(i => String(i.key))
+  expect(await images()).toEqual(['citadel', 'figure-knight'])
+  const source = (await ui.find({ key: 'figure-knight' }))?.props.source as { rgba: string; width: number; height: number }
+  expect(source.rgba.length).toBe(Math.ceil((source.width * source.height * 4) / 3) * 4)
+  expect(await ui.find({ type: 'Text', text: /^Hóa Thân Cây Vàng bậc 2, cấp 12$/ })).toBeDefined()
+  await ui.press({ key: 'figure' })
+  await clock.settle()
+  const cards = (await ui.findAll({ type: 'Image' })).filter(i => String(i.key).startsWith('card-'))
+  expect(cards.map(i => [String(i.key), i.props.source])).toEqual([
+    ['card-tree-1', { png: PNG }],
+    ['card-tree-2', { png: PNG }],
+  ])
+  await ui.unmount()
+})
+
+test('every figure stands inside a painting of any size', () => {
+  for (const [columns, rows] of [[30, 6], [75, 15], [135, 27], [200, 40]] as const) {
+    for (const name of Object.keys(FIGURES) as FigureName[]) {
+      const stand = standOf({ columns, rows }, { figure: fakeFigure(name), seat: name === 'boss' ? 'right' : 'left', strikeAt: 0, comesAt: 0, fallsAt: 0, glow: null })
+      expect(stand.left + stand.columns).toBeLessThanOrEqual(columns)
+      expect(stand.top + stand.rows).toBeLessThanOrEqual(rows)
+    }
+  }
 })
 
 test('without a file nobody stands there and there is no tab', async ($, on) => {
