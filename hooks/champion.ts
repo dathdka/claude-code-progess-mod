@@ -24,14 +24,14 @@ export const BREATH_FRAME_MS = 200
 export const STRIKE_FRAME_MS = 100
 export const BLOW_MS = STRIKE_FRAMES * STRIKE_FRAME_MS
 /** Embers take a figure in this many frames; it comes out of them faster than it falls into them. */
-const FADE_FRAMES = 8
-const COMES_FRAME_MS = 150
+export const FADE_FRAMES = 8
+export const COMES_FRAME_MS = 150
 const FALLS_FRAME_MS = 250
 export const COMES_MS = FADE_FRAMES * COMES_FRAME_MS
 /** The last blow, then the embers. */
 export const FALLS_MS = BLOW_MS + FADE_FRAMES * FALLS_FRAME_MS
 /** How far a blow carries a figure out of its picture, to the left and to the right. */
-const SWING = { left: 44, right: 92 }
+export const SWING = { left: 44, right: 92 }
 const RGBA = 4
 /** The part of a figure's picture the pointer finds. */
 const BODY = { x0: 0.22, x1: 0.78, y0: 0.12 }
@@ -80,12 +80,14 @@ export function parseFigure(name: FigureName, bytes: Uint8Array): Figure | undef
   }
 }
 
-/** Where a figure's picture lies in the scene, with its clear edge. */
-export function placeOf({ figure, seat }: Champion): { x: number; y: number; width: number; height: number } {
-  const { width, height } = FIGURES[figure.name]
+/** Where the picture of a figure lies in the scene, with its clear edge. */
+export function placeAt(name: FigureName, seat: Champion['seat']): { x: number; y: number; width: number; height: number } {
+  const { width, height } = FIGURES[name]
 
   return { x: seat === 'left' ? Math.max(-FIGURE_MARGIN, KNIGHT_X - width / 2) : DRAGON_X, y: GROUND_Y + FIGURE_MARGIN - height, width, height }
 }
+
+export const placeOf = ({ figure, seat }: Champion): ReturnType<typeof placeAt> => placeAt(figure.name, seat)
 
 /** What a figure does at `now`. */
 export function poseAt({ strikeAt, comesAt, fallsAt }: Champion, now: number, isMoving: boolean): Pose {

@@ -43,7 +43,7 @@ The scene is a pixel-art citadel (an Erdtree at sunset behind a great citadel). 
 
 In Ghostty and kitty the scene is a painting instead (v0.13.0, by night since v0.22.0): the same citadel in full detail, drawn by the terminal from `assets/citadel/NN.png`, where `NN` is the number of lit window groups (0 to 16, the great tower last). Its foot fades into the pane's background. It keeps its 5:2 shape in the terminal's own cell size, 6 to 16 rows tall (up to 20 in a pane with rows to spare), and is centred when that makes it narrower than the pane. Inside tmux, over ssh, in other terminals and in panes too small for it, the cell-art scene above is drawn.
 
-In the Code tab of the Claude desktop app (v0.27.0) the pane stands on the app's monospaced cells and shows the same painting as a still picture: its windows light as tasks finish, and your knight and the dragon of the last phase stand on it (v0.28.0). Nothing in it moves; a press on the knight opens its tab, whose collection has its pictures too. The pane fills the app's panel to the bottom, and its rows and painting grow with the panel when you widen it (v0.27.1). The rest of the pane works as in a terminal. VS Code and the mobile apps show the text layout alone.
+In the Code tab of the Claude desktop app (v0.27.0) the pane stands on the app's monospaced cells and shows the same painting. What lives in it moves there too since v0.30.0: the fires and windows of the towers, the village, the weather, the knight, the dragon, the foe's bar and all the shows. The app plays them by itself as animated SVGs laid over the painting, so the session paints no frames; a press on the knight opens its tab, whose collection has its pictures too. The pane fills the app's panel to the bottom, and its rows and painting grow with the panel when you widen it (v0.27.1). The rest of the pane works as in a terminal. VS Code and the mobile apps show the text layout alone.
 
 #### What lives in the painting (v0.21.0, painted since v0.22.0)
 
@@ -58,7 +58,7 @@ In the Code tab of the Claude desktop app (v0.27.0) the pane stands on the app's
 
 There are 9 towers; with more sessions those that wait, then those at work, get one, and a session keeps its tower while it lives. The village has 36 houses; once all stand, later tasks move in with the first ones. It starts anew each month and is as old as the board script's `built` list. Fireworks found while you look elsewhere wait up to an hour for you; each open session shows them once.
 
-The lights move ten times a second, and only while the window has the focus. Measured over 33 seconds, that took Claude Code from 8% to 11% of one processor core; the terminal has more to draw too, how much depends on its graphics. With reduced motion set, or the option `isMotionOn` off, they stand still and there are no fireworks. All this needs Ghostty or kitty; elsewhere the scene stays as it was.
+The lights move ten times a second, and only while the window has the focus. Measured over 33 seconds, that took Claude Code from 8% to 11% of one processor core; the terminal has more to draw too, how much depends on its graphics. With reduced motion set, or the option `isMotionOn` off, they stand still and there are no fireworks. All this needs Ghostty or kitty, or the desktop app (v0.30.0), where it goes on without the focus; elsewhere the scene stays as it was.
 
 #### Castle moments (v0.24.0)
 
@@ -267,11 +267,11 @@ A knight stands beside the castle and grows with what you do. Every deed counts;
 
 The knight is one file for all sessions and accounts, `$XDG_DATA_HOME/task-progress/knight.json` or `~/.local/share/task-progress/knight.json`: numbers, line names, dates and hashes, no titles or paths. The copy from before the last level is `knight.bak.json`. A file that cannot be read is left alone and the tab says so. A commit followed by a pipe or another command counts only when git's own line about it is in the output. A prompt that is a slash command counts nothing.
 
-The figures show in Ghostty and kitty, and standing still in the desktop app (v0.28.0); the tab works everywhere, and elsewhere the news come as toasts. They move while the window has the focus.
+The figures show in Ghostty and kitty, and in the desktop app (v0.28.0, moving since v0.30.0); the tab works everywhere, and elsewhere the news come as toasts. They move while the window has the focus.
 
 Measured in three sessions side by side, Claude Code took about 21% of one core without a knight, 23% with it and 25 to 35% with the dragon too. A contract, a new stage or a first blow takes 50 to 90% for a few seconds: its frames are made then, and kept.
 
-The pictures come from `tools/art/knight`; `tools/gen-knights.py` cuts them out, works out how they move and writes `assets/knights` and `hooks/figures.ts` (needs numpy and Pillow).
+The pictures come from `tools/art/knight`; `tools/gen-knights.py` cuts them out, works out how they move and writes `assets/knights` and `hooks/figures.ts` (needs numpy and Pillow). `python3 tools/gen-desk.py` then makes the frames the desktop app plays, `assets/desk`, with the code that paints them in a terminal (needs bun and Pillow with AVIF; some minutes, or seconds with `--small` for the small pictures alone).
 
 ## Night shift (v0.25.0)
 

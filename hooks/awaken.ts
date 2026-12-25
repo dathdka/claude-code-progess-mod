@@ -6,11 +6,11 @@ import { AWAKEN_MS } from './show'
 import { paintLeaf } from './sky'
 
 /** The heart of the tree: light, rays and the wave start here. */
-const HEART = { x: 566, y: 84 }
+export const HEART = { x: 566, y: 84 }
 /** The wave leaves the tree at this time and is past the picture's corners at the other. */
-const WAVE_FROM_MS = 500
-const WAVE_TO_MS = 2700
-const FAR = Math.hypot(SCENE_W - HEART.x + 60, SCENE_H)
+export const WAVE_FROM_MS = 500
+export const WAVE_TO_MS = 2700
+export const FAR = Math.hypot(SCENE_W - HEART.x + 60, SCENE_H)
 const WAVE_WIDTH = 46
 const RAYS = 13
 const LEAF_COUNT = 60
@@ -26,8 +26,8 @@ const RINGS = 256
 const RING = 4
 const TURNS = 512
 /** When the title begins and ends. */
-const TITLE_FROM_MS = 1300
-const TITLE_TO_MS = AWAKEN_MS - 100
+export const TITLE_FROM_MS = 1300
+export const TITLE_TO_MS = AWAKEN_MS - 100
 
 /**
  * The picture made ready, so that a frame is one sum a pixel: `base` as it is without the show, `step` what one step of light

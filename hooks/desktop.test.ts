@@ -2,11 +2,13 @@ import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
+import { encode } from './canvas'
+
 const NOW = 1_700_000_000_000
 const PNG = 'iVBORw0KGgo='
 
 /** A list half done; `png` is what the painting's file holds, undefined when it cannot be read. */
-async function begin($: Engine, on: On, png: string | undefined): Promise<string[]> {
+async function begin($: Engine, on: On, png: string | undefined, pictures?: string): Promise<string[]> {
   const read: string[] = []
   mock.clock(on, { now: NOW })
   // an app started from Ghostty has its TERM too
@@ -14,6 +16,7 @@ async function begin($: Engine, on: On, png: string | undefined): Promise<string
   on('ui.status', () => ({ value: undefined }))
   on('fs.read', (_$, e) => {
     const { path } = e as { path: string }
+    if (pictures !== undefined && path.endsWith('pictures.json')) return { value: { base64: pictures } } as never
     if (!path.endsWith('.png')) return { value: '' } as never
     read.push(path)
     if (png === undefined) throw new Error('ENOENT')
@@ -119,5 +122,23 @@ test('a size that is not one is not taken', async ($, on) => {
   const before = await size(ui)
   for (const data of [null, { of: 44, rows: 0 }, { of: 44, rows: 1.5 }, { of: 44, rows: 1e9 }, { rows: 55 }]) await ui.post(data as never)
   expect(await size(ui)).toEqual(before)
+  await ui.unmount()
+})
+
+/** What assets/desk/pictures.json holds, with nothing in the pictures. */
+const PICTURES = encode(new TextEncoder().encode(JSON.stringify({ houses: [], fires: [], windows: [], bursts: [], titles: [], targets: [] })))
+
+test('a press on the sky of the painting plays fireworks as an Svg over it, and the same markup is kept while they last', async ($, on) => {
+  on('ui.message', () => ({}) as never)
+  on('state.get', { plugin: 'engine', key: 'focus' }, () => ({ value: { value: 'focused', version: 1 } }) as never)
+  await begin($, on, PNG, PICTURES)
+  const ui = await mountPane($, 'desktop')
+  const shows = async () => (await ui.findAll({ type: 'Svg' })).filter(s => s.props.alt === 'Màn diễn').map(s => s.props.source)
+  expect(await shows()).toEqual([])
+  await ui.post({ type: 'up', x: 30, y: 1, button: 'left', isMotionReduced: false } as never, { in: 'touch' })
+  const first = await shows()
+  expect(first.length).toBe(1)
+  await ui.redraw()
+  expect(await shows()).toEqual(first)
   await ui.unmount()
 })

@@ -59,9 +59,9 @@ async function drawPainting($: EngineInterface, e: RenderInput<'Pane'>, availabl
   return { node, rows: size.rows, living }
 }
 
-/** The citadel with `lit` windows, and the rows it takes: the painting where the terminal shows pictures, else cell art, else nothing; in the desktop app the painting stands still. */
+/** The citadel with `lit` windows, and the rows it takes: the painting where the terminal shows pictures, else cell art, else nothing; in the desktop app the painting with SVGs that move over it. */
 export async function drawScene($: EngineInterface, e: RenderInput<'Pane'>, available: number, bodyRows: number, lit: number, now: number) {
-  if (e.surface !== 'terminal') return (await desktopScene($, e, available, bodyRows, lit)) ?? { node: null, rows: 0, living: undefined }
+  if (e.surface !== 'terminal') return (await desktopScene($, e, available, bodyRows, lit, now)) ?? { node: null, rows: 0, living: undefined }
   const box = await pictureBox($, available, bodyRows)
   const painting = box === undefined ? undefined : await drawPainting($, e, available, box, lit, now)
   if (painting !== undefined) return painting
