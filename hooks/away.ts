@@ -99,7 +99,7 @@ export function changeText(away: Away, items: readonly Item[], edited: readonly 
 /** The card: its title with how long the session has been idle, then a fact per name, each on at most two rows. */
 export function returnLines(facts: { did: string; need: string; changed: string }, idleMs: number, width: number): Segment[][] {
   const fact = (name: string, text: string, tone: Segment['tone']): Segment[][] =>
-    wrap(text, Math.max(1, width - FACT_AT), FACT_ROWS).map((row, i) => [{ text: (i === 0 ? name : '').padEnd(FACT_AT), tone: 'muted' }, { text: row, tone }])
+    wrap(text.replaceAll('`', ''), Math.max(1, width - FACT_AT), FACT_ROWS).map((row, i) => [{ text: (i === 0 ? name : '').padEnd(FACT_AT), tone: 'muted' }, { text: row, tone }])
   const rows = [...fact('Đã làm', facts.did, 'text'), ...fact('Thay đổi', facts.changed, 'text'), ...fact('Cần bạn', facts.need, 'lamp')]
   if (rows.length === 0) return []
   const right = formatDuration(idleMs)
