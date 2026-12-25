@@ -51,7 +51,8 @@ function columnOf(pieces: readonly Piece[]): Column {
   if (pieces.every(p => BAR.test(p.text))) {
     return { at, words: [], bar: { parts: pieces.map(p => ({ share: p.text.trim().length, tone: p.tone })), isStepped: pieces.some(p => p.text.startsWith(' ')) } }
   }
-  const words = pieces.map((p, i): Words => ({ text: i === 0 ? p.text.trimStart() : p.text, tone: p.tone, isBold: p.isBold === true }))
+  const textOf = (text: string, i: number) => (i === pieces.length - 1 ? text.trimEnd() : text)
+  const words = pieces.map((p, i): Words => ({ text: textOf(i === 0 ? p.text.trimStart() : p.text, i), tone: p.tone, isBold: p.isBold === true }))
   const [first, ...rest] = words
   const found = first === undefined ? null : MARK.exec(first.text)
   if (first === undefined || found === null) return { at, words }
