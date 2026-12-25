@@ -49,8 +49,8 @@ function linesOf(id: GroupId, row: SessionRow, now: number, widths: Widths): Ses
   return [{ cells: nameLine(row, [status, ageOf(row.statusSince, now)].filter(t => t !== '').join(' '), widths, { name: 'dim', right: 'dim' }), about: row.sessionId }]
 }
 
-/** The rows without the finished sessions the desktop app's own sidebar lists. */
-export const besideSidebar = (rows: readonly SessionRow[]): SessionRow[] => rows.filter(r => r.isInSidebar !== true || GROUP_OF[r.state] !== 'finished')
+/** The rows without what the desktop app's own sidebar lists: of its sessions only those that wait stay, as the pane says for what. */
+export const besideSidebar = (rows: readonly SessionRow[]): SessionRow[] => rows.filter(r => r.isInSidebar !== true || GROUP_OF[r.state] === 'waiting')
 
 /** The other sessions grouped by state, in the order the user needs them; a group without sessions is left out. */
 export function sessionGroups(rows: readonly SessionRow[], now: number, width: number): SessionGroup[] {

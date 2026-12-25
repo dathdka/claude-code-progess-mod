@@ -22,6 +22,17 @@ import { COLORS } from './style'
 import { logOnce } from './watch'
 import { WINDOWS } from './world'
 
+/** The directory the session runs in; '' when it cannot be told. */
+export async function sessionDir($: EngineInterface): Promise<string> {
+  try {
+    return await $.session.cwd()
+  } catch (error) {
+    await logOnce($, 'could not read the session directory', error)
+
+    return ''
+  }
+}
+
 /** Whether the desktop app is where this session draws, and no terminal does; false when it cannot be told. */
 export async function isInAppOnly($: EngineInterface): Promise<boolean> {
   try {

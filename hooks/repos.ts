@@ -63,6 +63,9 @@ export function visibleRepos(repos: readonly Repo[]): { shown: Repo[]; more: num
   return { shown: ready.slice(0, SHOWN_WHEN_MORE), more: ready.length - SHOWN_WHEN_MORE }
 }
 
+/** The repositories without the one `cwd` lies in, whose branch and changes the desktop app shows itself. */
+export const besideOwnRepo = (repos: readonly Repo[], cwd: string): Repo[] => repos.filter(({ root }) => cwd !== root && !cwd.startsWith(`${root}/`))
+
 export const repoName = (root: string): string => root.slice(root.lastIndexOf('/') + 1) || root
 
 const cutMiddle = (text: string, width: number): string => {

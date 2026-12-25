@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { Repo } from '../types'
-import { MAX_FAILURES, MAX_TRACKED, applyReading, cacheRoot, parseStatus, repoLine, repoName, touchRepo, visibleRepos } from './repos'
+import { MAX_FAILURES, MAX_TRACKED, applyReading, besideOwnRepo, cacheRoot, parseStatus, repoLine, repoName, touchRepo, visibleRepos } from './repos'
 
 const status = (changed = 0, branch = 'main') => ({ branch, changed, ahead: 0, behind: 0 })
 const repo = (root: string, touchedAt = 1): Repo => ({ root, touchedAt, status: status(), failures: 0 })
@@ -99,4 +99,13 @@ test('the root cache keeps the newest 200 directories', () => {
   expect(cache.has('/w/a/src')).toBe(false)
   expect(cache.get('/d/204')).toBe('/r/204')
   expect(cacheRoot(cache, '/d/204', '/r/x').size).toBe(200)
+})
+
+test('the repository the session runs in is left out, one with a longer name is not', () => {
+  const repos = [repo('/w/api'), repo('/w/api-old'), repo('/w/web')]
+  const left = (cwd: string) => besideOwnRepo(repos, cwd).map(r => r.root)
+  expect(left('/w/api')).toEqual(['/w/api-old', '/w/web'])
+  expect(left('/w/api/src')).toEqual(['/w/api-old', '/w/web'])
+  expect(left('/w')).toEqual(['/w/api', '/w/api-old', '/w/web'])
+  expect(left('')).toEqual(['/w/api', '/w/api-old', '/w/web'])
 })

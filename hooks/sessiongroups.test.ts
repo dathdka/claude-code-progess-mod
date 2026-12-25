@@ -69,7 +69,7 @@ test('a row kept from an older version, without the text it waits for, is still 
   expect(texts([old as SessionRow])[0]?.length).toBe(4)
 })
 
-test('beside the sidebar only its finished sessions are left out', () => {
+test('beside the sidebar only those of its sessions that wait are listed', () => {
   const rows = [waiting({ sessionId: 'w', isInSidebar: true }), row({ sessionId: 'b', isInSidebar: true }), finished({ sessionId: 'f', isInSidebar: true }), finished({ sessionId: 'cli' })]
-  expect(besideSidebar(rows).map(r => r.sessionId)).toEqual(['w', 'b', 'cli'])
+  expect(besideSidebar(rows).map(r => r.sessionId)).toEqual(['w', 'cli'])
 })

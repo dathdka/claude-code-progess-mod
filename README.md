@@ -7,7 +7,7 @@ Claude Code mod: a pane that tracks the session's todo/task list with a progress
 - Claude's `TodoWrite` and `TaskCreate`/`TaskUpdate`/`TaskList` calls are picked up automatically.
 - The mod also registers its own tool, `mcp__task-progress__progress`, so the pane works in sessions without those tools. The model sends the full list `{ tasks: [{ subject, status, parent? }] }` at the start of multi-step work and again when a step starts or finishes.
 
-## The pane (v0.29.0)
+## The pane (v0.31.0)
 
 From top to bottom:
 
@@ -154,7 +154,7 @@ A Docs                                             42m
 
 - **`Chờ bạn`:** a permission dialog is open, or the session is idle and its last answer ends with a question, it left a `next` step with the progress tool (since v0.16.0, also when its list is finished; since v0.29.0 not when the line only says that nothing is left), or its list has work left. The second line says for what: the tool the dialog asks about (its name only, never its input), else the `next` step, the first sentence of the answer that asks, or the open task. Longest wait first.
 - **`Đang chạy`:** a busy session with its tasks done.
-- **`Đã xong`:** any other session with its time since; a status the mod does not know is shown as `<status> <age>`. A session without the mod never counts as waiting. In the desktop app (v0.29.0) the group leaves out the sessions its sidebar lists: those the app started, in the same account.
+- **`Đã xong`:** any other session with its time since; a status the mod does not know is shown as `<status> <age>`. A session without the mod never counts as waiting. In the desktop app the sidebar lists the sessions the app started in the same account: this group (v0.29.0) and `Đang chạy` (v0.31.0) leave them out, and `Chờ bạn` keeps them, as it says for what they wait.
 
 The first two groups show 5 sessions and the last one 3; the count in the title is of all of them. A session's account label (`A`, `B`) comes first. When a session goes from busy to idle a toast says so; option `isWaitSoundOn` (default off) also plays the jingle. Message a session with `/task-progress-tell <name prefix> <message>`: the first word, or a name in double quotes, is matched as a prefix of the session name or id (an exact name wins; an ambiguous prefix lists the candidates with their id), and the rest is the message. Files of ended sessions are removed when they end, and files left by crashed ones after a day.
 
@@ -374,6 +374,7 @@ B 5 giờ 63%  7 ngày 40%                      12m trước
 - **Gauges:** context fill and the 5-hour and 7-day quota windows, read from the session usage every 5 seconds. Each has its bar behind it. A figure at 80% or more turns red; the title then says when that window resets. The context reads `–` until the session's first response, and after 30 seconds of failing reads. A window with no reading is left out, and a narrow pane drops the 7-day window first, then the 5-hour one.
 - **Other accounts (v0.17.0):** one line per other directory in `accounts`, with how old its figures are. Each session writes its account's windows to `task-progress/account.quota` in its own configuration directory when a response reports them, so an account shows after its first session with this version, and stays when it has none open. A window that has reset since reads `đã reset`; figures older than 7 days are not shown. The own windows are the latest any session of the account wrote.
 - **Repositories:** one line per repository the session or a subagent has edited with `Edit`, `Write`, `NotebookEdit` or `MultiEdit` (shell commands do not count): the repository's name, its branch, `N đổi` changed files (tracked changes and untracked files), `sạch` when clean, `↑a`/`↓b` against its upstream. Up to 3 repositories show; from 4 on, 2 show and `và N repo khác` counts the rest. Status is read every 10 seconds with `git --no-optional-locks status`, so it never takes the lock your own git commands need; at most 6 repositories are tracked.
+- **In the desktop app (v0.31.0)** the app itself shows the context, the own quota, and the branch and changes of the repository the session runs in. The pane leaves those out and keeps the other accounts and the other repositories.
 - **Toasts:** `ctx 82% · consider /compact` once per crossing of 80% (re-armed below 70%), and `5h limit 91% · resets in 40m` once per window at 90%. Option `isContextWarningOn` (default on) turns both off.
 
 ## Plan view

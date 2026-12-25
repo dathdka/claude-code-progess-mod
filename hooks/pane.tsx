@@ -12,7 +12,7 @@ import { withCouncil } from './councilview'
 import { flowRows, lensCard, levelRow, mapLines, nextRows, listLines, repoLines, section, segmentLines, sessionLines } from './blocks'
 import { noteDrawn, returnCard } from './away'
 import { DEFAULT_COLUMNS, PANE, SIDE_PADDING, STALE_CALLS } from './constants'
-import { desktopFrame, desktopRows, paneUi } from './desktop'
+import { desktopFrame, desktopRows, paneUi, sessionDir } from './desktop'
 import { flowLines, flowNote, openingLines } from './flow'
 import type { FlowLine } from './flow'
 import { foeCount } from './foe'
@@ -31,7 +31,7 @@ import { planLines, shownFocus } from './planview'
 import { prodText } from './prodgate'
 import { timingText } from './progress'
 import { QUOTA_FRAME_ROWS, otherQuotaRows, ownLimits, quotaRowsFor } from './quota'
-import { visibleRepos } from './repos'
+import { besideOwnRepo, visibleRepos } from './repos'
 import { knightBody, knightRowsNow } from './knightpane'
 import { knightCard, knightLine } from './knightview'
 import type { KnightRow } from './knightview'
@@ -224,11 +224,16 @@ function headerRow($: EngineInterface, ui: Ui, views: readonly View[], open: Vie
 
 const QUOTA_TITLE = 'Hạn mức'
 
-/** The quota section: the session's own figures and one line per other account, and the rows it takes from the pane before anything else gets some. The own windows carry their account's label once another account is shown. */
-async function quotaOf($: EngineInterface, now: number, inner: number, bodyRows: number) {
+/** The quota section: the session's own figures and one line per other account, and the rows it takes from the pane before anything else gets some. The own windows carry their account's label once another account is shown. The desktop app shows the own figures itself, so there the other accounts stand alone. */
+async function quotaOf($: EngineInterface, now: number, inner: number, bodyRows: number, isDesktop: boolean) {
   const readings = (await read($, gauges))?.readings ?? { context: undefined, limits: [] }
   const known = await read($, quotas)
   const others = otherQuotaRows(known, now, inner)
+  if (isDesktop) {
+    const lines = quotaRowsFor(others, bodyRows)
+
+    return { lines, note: '', rows: lines.length === 0 ? 0 : lines.length + QUOTA_FRAME_ROWS }
+  }
   const label = others.length === 0 ? '' : (known.find(q => q.isOwn)?.account ?? '')
 
   const limits = ownLimits(known, readings.limits)
@@ -242,16 +247,17 @@ async function quotaOf($: EngineInterface, now: number, inner: number, bodyRows:
 
 /** The titled parts around the list, as rows not yet cut to the pane's height: the other sessions in groups, what is under watch, the repositories. */
 async function partsOf($: EngineInterface, ui: Ui, now: number, inner: number, advised: NextTarget | undefined, isDesktop: boolean) {
-  const all = await read($, sessions)
-  const rows = isDesktop ? besideSidebar(all) : all
+  const rows = await read($, sessions)
+  const listed = isDesktop ? besideSidebar(rows) : rows
   // the session named at the top is not told twice
   const named = advised?.kind === 'session' ? advised.row.sessionId : ''
-  const groups = sessionGroups(rows.filter(r => r.sessionId !== named), now, inner).map(g => (g.id === 'waiting' && named !== '' ? { ...g, title: 'Cũng chờ bạn' } : g))
+  const groups = sessionGroups(listed.filter(r => r.sessionId !== named), now, inner).map(g => (g.id === 'waiting' && named !== '' ? { ...g, title: 'Cũng chờ bạn' } : g))
   const rowsOf = (id: GroupId): number => groups.find(g => g.id === id)?.lines.length ?? 0
-  const repoRows = repoLines(ui, visibleRepos(await read($, repos)), inner)
+  const edited = await read($, repos)
+  const repoRows = repoLines(ui, visibleRepos(isDesktop ? besideOwnRepo(edited, await sessionDir($)) : edited), inner)
   const watched = watchRows(await read($, watches), now, inner)
 
-  return { rows, groups, watched, repoRows, wanted: { waiting: rowsOf('waiting'), busy: rowsOf('busy'), finished: rowsOf('finished'), watches: watched.length, repos: repoRows.length } }
+  return { rows, listed, groups, watched, repoRows, wanted: { waiting: rowsOf('waiting'), busy: rowsOf('busy'), finished: rowsOf('finished'), watches: watched.length, repos: repoRows.length } }
 }
 
 /** The groups of other sessions that got their rows, under the list: those that wait for the user first. */
@@ -275,7 +281,7 @@ async function adviceOf($: EngineInterface, now: number, freeRows: number): Prom
 }
 
 /** The cards of all the rows that name a session or a task, hidden until the pointer is on the row, and that of what it is on in the painting. They lie over the advice: without it (`isAdvised`) there is room for the painting's alone, over the tabs while the pointer is up there. */
-async function lensCards($: EngineInterface, ui: Ui, isAdvised: boolean, open: View, rows: readonly SessionRow[], scene: Awaited<ReturnType<typeof drawScene>>, now: number, inner: number) {
+async function lensCards($: EngineInterface, ui: Ui, isAdvised: boolean, open: View, { rows, listed }: { rows: readonly SessionRow[]; listed: readonly SessionRow[] }, scene: Awaited<ReturnType<typeof drawScene>>, now: number, inner: number) {
   const width = inner + 2 * SIDE_PADDING
   const board = hasFlow() ? await read($, boardAtom) : null
   const named = open.kind === 'flow' ? tasksNamed(board, open.lines.map(l => l.press)) : []
@@ -287,7 +293,7 @@ async function lensCards($: EngineInterface, ui: Ui, isAdvised: boolean, open: V
 
   return [
     ...named.map(t => lensCard(ui, t.key, taskCard(t, now, inner), scene.rows, width)),
-    ...(open.id === 'flow' ? [] : rows.map(r => lensCard(ui, r.sessionId, sessionCard(r, now, inner), scene.rows, width))),
+    ...(open.id === 'flow' ? [] : listed.map(r => lensCard(ui, r.sessionId, sessionCard(r, now, inner), scene.rows, width))),
     ...picture,
   ]
 }
@@ -398,7 +404,7 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
   const wantedView = (await read($, viewAtom)).view
   const open = views.find(v => v.id === wantedView) ?? (views[0] as View)
   const { done, total } = summarize(items)
-  const quota = await quotaOf($, now, inner, bodyRows)
+  const quota = await quotaOf($, now, inner, bodyRows, isDesktop)
   const restRows = bodyRows - quota.rows
   const replay = await replayNow($, now)
   const scene = await drawScene($, e, available, restRows, replay.step?.lit ?? litWindows(done, total, WINDOWS.length), now)
@@ -454,7 +460,7 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
         {levelRow(ui, LEVELS.map(l => l.id), (await read($, autonomy)).level, inner, level => setLevel($, level))}
       </Box>
       {prodRow(ui, prodText(await read($, prod), now), scene.rows, inner) ?? (replay.state === 'idle' ? foeRow(ui, scene, await read($, knightAtom), inner, isDesktop) : chronicleCaption(ui, replay, scene.rows, inner))}
-      {await lensCards($, ui, advice !== undefined, open, parts.rows, scene, now, inner)}
+      {await lensCards($, ui, advice !== undefined, open, parts, scene, now, inner)}
     </Box>
   )
 
