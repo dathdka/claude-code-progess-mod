@@ -1,21 +1,24 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
-import type { Board, Foe, Omen, SessionRow, Show } from '../types'
+import type { Board, Boss, Foe, Omen, SessionRow, Show } from '../types'
 import { resetAwaken } from './awaken'
 import { parseTitles } from './banner'
 import { decode, parseScene, viewOf } from './canvas'
+import { changeInLight, championsNow, endLostRise, resetChampionsState, restChampions, revealKnight, standAsIs } from './champions'
 import { PANE } from './constants'
 import { pressTask, refreshBoard } from './flowstate'
-import { askShow, forgetShows, resetMoments, settle, takeShow } from './moments'
+import { askShow, forgetShows, isShowWaiting, resetMoments, settle, takeShow } from './moments'
 import { hasPictures } from './picture'
 import type { CellPixels } from './picture'
 import { SETTLE_MS, knownShow, showLasts } from './show'
 import type { Due } from './show'
 import { NO_OMEN } from './sky'
-import { FRAME_MS, isShowReady, isTileMoving, paintTile, poseAwaken, readyStep, resetStage, tilesOf, zoneAt } from './stage'
+import { DRAGON_ID, FRAME_MS, KNIGHT_ID, isShowReady, isTileMoving, paintTile, poseAwaken, readyStep, resetStage, tilesOf, zoneAt } from './stage'
 import { parseSprites } from './sprites'
 import type { Art, Rgba, Stage, Tile } from './stage'
+import { FOE_MS } from './foe'
+import { showView } from './planstate'
 import { fillTell } from './tell'
 import type { Touch } from './touch'
 import { seatSessions, towerId } from './towers'
@@ -39,12 +42,15 @@ const BREATH_MS = 4
 const MAX_MISSES = 10
 /** More tasks than this at once are an older history just read, not news. */
 const MAX_NEW_TASKS = 3
+/** Without a painting for this long the knight's news are told in words alone. */
+const BLIND_MS = 60_000
 
 const boardAtom = atom({ plugin: 'task-progress', key: 'board' } as const, null as Board | null)
 const sessions = atom({ plugin: 'task-progress', key: 'sessions' } as const, [] as SessionRow[])
 const showAtom = atom({ plugin: 'task-progress', key: 'show' } as const, null as Show | null)
 const omenAtom = atom({ plugin: 'task-progress', key: 'omen' } as const, NO_OMEN as Omen)
 const foeAtom = atom({ plugin: 'task-progress', key: 'foe' } as const, null as Foe | null)
+const bossAtom = atom({ plugin: 'task-progress', key: 'boss' } as const, null as Boss | null)
 const hovered = atom({ plugin: 'task-progress', key: 'hovered' } as const, '')
 
 let isMotionOn = true
@@ -58,10 +64,18 @@ let stage: Stage | undefined
 let towers: Tower[] = []
 /** The tasks that had reached production at the last read; undefined before the first. */
 let knownBuilt: ReadonlySet<string> | undefined
+/** Since when there is no painting to show anything on; undefined while there is one. */
+let blindSince: number | undefined
 /** The tiles that moved in the last frame: one that comes to rest is painted once more, as it stays. */
 let restless: ReadonlySet<string> = new Set()
 /** When the lights and the sky were last painted. */
 let slowAt = 0
+/** When every tile was last refused: the pane is closed, or too small for the painting. Undefined while it is seen. */
+let hiddenAt: number | undefined
+/** How long the painting rests then before it is tried again. */
+const HIDDEN_MS = 10_000
+/** The picture each tile has on the screen since the last drawing: the same one is not sent again. */
+let sent = new Map<string, string>()
 
 /** What the pointer is on in the painting: the id of a tower or a house, '' for neither. */
 export async function pointedAt($: EngineInterface): Promise<string> {
@@ -80,9 +94,13 @@ export function configureLiving(options: Readonly<Record<string, unknown>>): voi
   stage = undefined
   towers = []
   knownBuilt = undefined
+  blindSince = undefined
   restless = new Set()
   slowAt = 0
+  hiddenAt = undefined
+  sent = new Map()
   resetMoments()
+  resetChampionsState()
   resetStage()
 }
 
@@ -137,11 +155,15 @@ export async function setStage($: EngineInterface, size: { columns: number; rows
   towers = seatSessions(await read($, sessions), towers)
   const omen = await read($, omenAtom)
   const foe = await read($, foeAtom)
-  const next: Stage = { view: viewOf(size.columns, size.rows, cell), lit, towers, houses: housesOf((await read($, boardAtom))?.built ?? []), omen, foe, isMoving: isMotionOn && !isStill }
+  const champions = await championsNow($)
+  const next: Stage = { view: viewOf(size.columns, size.rows, cell), lit, towers, houses: housesOf((await read($, boardAtom))?.built ?? []), champions, omen: { ...omen, hasDragon: champions.some(c => c.seat === 'right') }, foe, isMoving: isMotionOn && !isStill }
   stage = next
+  hiddenAt = undefined
   const show = await playing($, painting, next)
+  const tiles = tilesOf(painting, next, show).map(t => ({ ...t, ...paintTile(painting, next, t, now, show) }))
+  sent = new Map(tiles.map(t => [t.key, t.rgba]))
 
-  return { stage: next, tiles: tilesOf(painting, next, show).map(t => ({ ...t, ...paintTile(painting, next, t, now, show) })) }
+  return { stage: next, tiles }
 }
 
 /** The tiles to paint now: those of the show each time, the others at their own pace, and once more those that have just come to rest. */
@@ -157,19 +179,29 @@ function dueTiles(painting: Art, on: Stage, show: Show | null, now: number): Til
   return due
 }
 
-/** One frame of all that moves; false when nothing moves, or none of it is on the screen. */
-async function drawFrame($: EngineInterface): Promise<boolean> {
-  if (art === undefined || stage === undefined) return false
+/** What became of a frame: `seen` = a picture arrived, `same` = all stay as they are, `refused` = there is no picture to paint on, `none` = nothing moves. */
+type Frame = 'seen' | 'same' | 'refused' | 'none'
+
+/** One frame of all that moves. */
+async function drawFrame($: EngineInterface): Promise<Frame> {
+  if (art === undefined || stage === undefined) return 'none'
   const show = await playing($, art, stage)
   const now = await $.clock.now()
-  let isSeen = false
+  let frame = 'none' as Frame
   for (const tile of dueTiles(art, stage, show, now)) {
     const source = paintTile(art, stage, tile, now, show)
+    if (sent.get(tile.key) === source.rgba) {
+      if (frame === 'none') frame = 'same'
+      continue
+    }
     const drawn = await $.ui.blit({ requestId: PANE, key: tile.key, source })
-    isSeen ||= !('deny' in drawn && drawn.deny !== undefined)
+    const isDrawn = !('deny' in drawn && drawn.deny !== undefined)
+    if (isDrawn) sent.set(tile.key, source.rgba)
+    if (isDrawn) hiddenAt = undefined
+    frame = isDrawn || frame === 'seen' ? 'seen' : 'refused'
   }
 
-  return isSeen
+  return frame
 }
 
 /** Nobody looks at a window without the focus: its lights rest. A terminal that does not tell counts as looked at. */
@@ -181,7 +213,9 @@ async function isWatched($: EngineInterface): Promise<boolean> {
 async function endMoments($: EngineInterface): Promise<void> {
   const now = await $.clock.now()
   await settle($, now)
+  await restChampions($, now)
   const show = knownShow(await read($, showAtom))
+  if (show?.kind === 'pact' || show?.kind === 'rise') await changeInLight($, now - show.at)
   // an awakening whose picture is gone, as after a reload or in a pane of another size, is over too
   if (show === null || (now - show.at <= showLasts(show) && (art === undefined || stage === undefined || isShowReady(art, stage, show)))) return
   if (show.kind === 'awaken') resetAwaken()
@@ -202,7 +236,9 @@ async function animate($: EngineInterface): Promise<void> {
     for (let misses = 0; misses < MAX_MISSES && (await isWatched($)); ) {
       const show = knownShow(await read($, showAtom))
       const began = await $.clock.now()
-      misses = (await drawFrame($)) || show !== null ? 0 : misses + 1
+      const frame = await drawFrame($)
+      misses = frame === 'seen' || show !== null ? 0 : frame === 'same' ? misses : misses + 1
+      if (misses === MAX_MISSES && frame === 'refused') hiddenAt = began
       const took = (await $.clock.now()) - began
       await endMoments($)
       // on a slow machine a frame rests as long as it was painted: the session keeps half of the time
@@ -218,8 +254,10 @@ async function animate($: EngineInterface): Promise<void> {
 /** Makes the awakening's picture ready a little at a time. */
 async function prepare($: EngineInterface, { from, to }: Due): Promise<void> {
   // the pane may not have been drawn again since the list changed: the foe and the sky are read anew
-  const [omen, foe] = [await read($, omenAtom), await read($, foeAtom)]
-  if (stage !== undefined) poseAwaken({ ...stage, omen, foe }, from, to)
+  const [omen, last, now] = [await read($, omenAtom), await read($, foeAtom), await $.clock.now()]
+  // a beaten foe whose dragon fell first would be gone long before the picture is
+  const foe = last !== null && last.done >= last.total && now - last.at > FOE_MS ? null : last
+  if (stage !== undefined) poseAwaken({ ...stage, omen, foe, champions: await championsNow($) }, from, to)
   for (let isDone = false; !isDone && art !== undefined && stage !== undefined; ) {
     isDone = readyStep(art, stage, await $.clock.now())
     await $.clock.sleep(BREATH_MS)
@@ -231,6 +269,12 @@ async function beginNext($: EngineInterface): Promise<boolean> {
   if ((await read($, showAtom)) !== null || !(await isWatched($))) return false
   const due = takeShow(await $.clock.now())
   if (due === undefined) return false
+  // the dragon falls first: the awakening would hide it
+  if (due.kind === 'awaken' && ((await read($, bossAtom))?.fallsAt ?? 0) !== 0) {
+    askShow(due)
+
+    return false
+  }
   if (due.kind === 'awaken') {
     await prepare($, due)
     if (!(await isWatched($))) {
@@ -249,7 +293,11 @@ async function beginNext($: EngineInterface): Promise<boolean> {
 
 /** Plays the next show that is due, when none runs and somebody looks. */
 async function beginDue($: EngineInterface): Promise<void> {
-  if (!isMotionOn || isStill) return forgetShows()
+  if (!isMotionOn || isStill) {
+    forgetShows()
+
+    return standAsIs($)
+  }
   if (isBeginning || art === undefined || stage === undefined) return
   // set before the first wait: calls overlap, and two shows taken at once would leave one unseen
   isBeginning = true
@@ -260,11 +308,31 @@ async function beginDue($: EngineInterface): Promise<void> {
   }
 }
 
+/** Takes up the knight's news. A rise is taken only when it can play at once: from then on no other window can show it. */
+async function tellKnight($: EngineInterface): Promise<void> {
+  const now = await $.clock.now()
+  if (stage === undefined || art === undefined || hiddenAt !== undefined) {
+    blindSince ??= now
+    if (now - blindSince >= BLIND_MS) await revealKnight($, now, false)
+
+    return
+  }
+  blindSince = undefined
+  if (isBeginning || (await read($, showAtom)) !== null) return
+  // looked at again after the wait: another pulse may have begun the rise meanwhile
+  if (!isBeginning && !isShowWaiting(['pact', 'rise'])) await endLostRise($)
+  if (isShowWaiting()) return
+  const news = await revealKnight($, now, isMotionOn && !isStill)
+  if (news !== undefined) askShow(news)
+}
+
 /** Starts what should move and does not: the lights when the window is looked at again, the shows that waited for it. */
 export async function pulse($: EngineInterface): Promise<void> {
   try {
     await endMoments($)
-    if (stage === undefined || art === undefined || !(await isWatched($))) return
+    if (!(await isWatched($))) return
+    await tellKnight($)
+    if (stage === undefined || art === undefined || (hiddenAt !== undefined && (await $.clock.now()) - hiddenAt < HIDDEN_MS)) return
     await beginDue($)
     const [on, painting, now] = [stage, art, await $.clock.now()]
     const show = await playing($, painting, on)
@@ -297,8 +365,10 @@ export async function readBoard($: EngineInterface): Promise<void> {
   }
 }
 
-/** A press on a tower fills the prompt box, on a house opens its task or copies its link, on the sky fires the fireworks. */
+/** A press on the knight opens its tab, on a tower fills the prompt box, on a house opens its task or copies its link, on the sky fires the fireworks. */
 async function pressZone($: EngineInterface, id: string): Promise<void> {
+  if (id === KNIGHT_ID) return showView($, 'knight')
+  if (id === DRAGON_ID) return
   const rows = await read($, sessions)
   const row = rows.find(r => towerId(r.sessionId) === id)
   if (row !== undefined) return fillTell($, row, rows)

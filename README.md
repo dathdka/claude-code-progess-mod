@@ -7,7 +7,7 @@ Claude Code mod: a pane that tracks the session's todo/task list with a progress
 - Claude's `TodoWrite` and `TaskCreate`/`TaskUpdate`/`TaskList` calls are picked up automatically.
 - The mod also registers its own tool, `mcp__task-progress__progress`, so the pane works in sessions without those tools. The model sends the full list `{ tasks: [{ subject, status, parent? }] }` at the start of multi-step work and again when a step starts or finishes.
 
-## The pane (v0.25.0)
+## The pane (v0.26.0)
 
 From top to bottom:
 
@@ -51,6 +51,7 @@ In Ghostty and kitty the scene is a painting instead (v0.13.0, by night since v0
 | A tower whose windows flicker | A session at work | The same | The same |
 | A dark tower | A session at rest | The same | The same |
 | A house below the castle | A task that reached production this month (needs a board script) | Its title and when, and the other tasks under its roof | Opens the task on the board, or copies its request's link, if it has one |
+| A knight, and at times a dragon (v0.26.0) | What you have done so far; the last phase of the list | The knight's level and abilities | The knight opens its tab |
 | Fireworks | A task has just reached production | | A press on the sky fires them for fun |
 
 There are 9 towers; with more sessions those that wait, then those at work, get one, and a session keeps its tower while it lives. The village has 36 houses; once all stand, later tasks move in with the first ones. It starts anew each month and is as old as the board script's `built` list. Fireworks found while you look elsewhere wait up to an hour for you; each open session shows them once.
@@ -234,6 +235,41 @@ When another live session edited one of your files within the last hour:
 - Claude is told when it reads or edits that file, once per file and session.
 
 It only warns, it never blocks. Edits made by shell commands are not seen. The paths go into the session's own record, in a folder only you can read.
+
+## The knight (tab `Hiệp sĩ`, v0.26.0)
+
+A knight stands beside the castle and grows with what you do. Every deed counts; which knight it becomes is partly luck, and every knight goes into a collection.
+
+| Deed | Essence | School |
+|---|---|---|
+| A prompt you typed | 1 | |
+| A file edited, once between two prompts | 1 | Tro |
+| A task of the list done | 2 | |
+| A subagent finished | 3 | Thống Lĩnh |
+| A test run passed, when a file was edited since the last one | 3 | Phán Quan |
+| A commit | 5 | Tro |
+| `gh pr merge` or `glab mr merge` | 15 | |
+
+- **Levels:** level n to n+1 costs 16·n essence. Nothing is ever taken away.
+- **Contract, level 5:** one of three lines is drawn. 90% of the odds follow the schools you fed, 10% are even. Commits and edits are far more common than the rest, so essence of `Tro` counts a quarter here.
+- **Levels 12, 20 and 30:** a new picture and a new ability. An ability puts a prompt in the prompt box, for example `Chia quân`, which hands the open tasks to subagents. Nothing is sent, and what the level of automation covers stays the same.
+- **Seals:** each level gives one. Before the contract, five of a line choose it.
+- **The hall:** a knight of level 30 can go there, with two presses. The next one starts at level 1 and keeps seals and collection.
+- **The dragon:** it lands for the last open phase of a list with two phases or more, if that phase has two tasks or more. Each task done is a strike, and its fall leaves a seal.
+
+| Line | School | Rarity |
+|---|---|---|
+| Long Thương | Tro | Hiếm |
+| Thiên Sứ Gãy Cánh | Phán Quan | Sử thi |
+| Hóa Thân Cây Vàng | Thống Lĩnh | Huyền thoại |
+
+The knight is one file for all sessions and accounts, `$XDG_DATA_HOME/task-progress/knight.json` or `~/.local/share/task-progress/knight.json`: numbers, line names, dates and hashes, no titles or paths. The copy from before the last level is `knight.bak.json`. A file that cannot be read is left alone and the tab says so. A commit followed by a pipe or another command counts only when git's own line about it is in the output. A prompt that is a slash command counts nothing.
+
+The figures show in Ghostty and kitty only; the tab works everywhere, and there the news come as toasts. They move while the window has the focus.
+
+Measured in three sessions side by side, Claude Code took about 21% of one core without a knight, 23% with it and 25 to 35% with the dragon too. A contract, a new stage or a first blow takes 50 to 90% for a few seconds: its frames are made then, and kept.
+
+The pictures come from `tools/art/knight`; `tools/gen-knights.py` cuts them out, works out how they move and writes `assets/knights` and `hooks/figures.ts` (needs numpy and Pillow).
 
 ## Night shift (v0.25.0)
 

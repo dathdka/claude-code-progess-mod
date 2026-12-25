@@ -1,11 +1,12 @@
 import type { Show, ShowKind } from '../types'
 import { showEnds, showOf } from './fireworks'
+import { RISE_MS } from './rise'
 
 /** A show that is due and waits for its turn, or for somebody to look. `title` is the toast that goes with it, '' for none. */
 export type Due = { kind: ShowKind; from: number; to: number; title: string; foundAt: number }
 
 /** The order shows that wait are played in. */
-const ORDER: readonly ShowKind[] = ['ray', 'felled', 'awaken', 'fireworks']
+const ORDER: readonly ShowKind[] = ['ray', 'felled', 'awaken', 'pact', 'rise', 'fireworks']
 /** What the awakening says already. */
 const IN_AWAKENING: readonly ShowKind[] = ['ray', 'felled']
 /** Shows wait for the user to look at the window, but not longer than this. */
@@ -20,6 +21,7 @@ export const AWAKEN_MS = 5200
 export function showLasts({ kind, seed }: Show): number {
   if (kind === 'ray') return RAY_MS
   if (kind === 'felled') return FELLED_MS
+  if (kind === 'pact' || kind === 'rise') return RISE_MS
 
   return kind === 'awaken' ? AWAKEN_MS : showEnds(showOf(seed))
 }

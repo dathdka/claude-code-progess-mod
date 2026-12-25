@@ -1,12 +1,14 @@
 import { expect, test } from 'claude-code/testing'
 
-import type { Show, ShowKind } from '../types'
+import type { Foe, Show, ShowKind } from '../types'
 import { SCENE_H, SCENE_W, decode, toCells, viewOf } from './canvas'
+import type { Champion } from './champion'
+import { fakeFigure } from './fakefigure'
 import { FIRE_CUTS, FIREWORK_SIZE, HOUSE_CUTS, WINDOW_CUTS } from './cuts'
 import { showEnds, showOf } from './fireworks'
 import { AWAKEN_MS, RAY_MS } from './show'
 import { NO_OMEN } from './sky'
-import { FRAME_MS, MAX_TREE_BYTES, frameAt, isShowReady, isTileMoving, paintTile, poseAwaken, readyStep, resetStage, tilesOf, totalOf, zoneAt } from './stage'
+import { DRAGON_ID, FRAME_MS, KNIGHT_ID, MAX_TREE_BYTES, frameAt, isShowReady, isTileMoving, paintTile, poseAwaken, readyStep, resetStage, tilesOf, totalOf, zoneAt } from './stage'
 import type { Art, Stage, Tile } from './stage'
 import { FLICKER_FRAMES, SEATS } from './towers'
 import { housesOf } from './village'
@@ -35,10 +37,16 @@ const stageOf = (columns = 58, rows = 11): Stage => ({
   houses: HOUSES,
   omen: NO_OMEN,
   foe: null,
+  champions: [],
   isMoving: true,
 })
 const show = (kind: ShowKind, seed = 0, at = 0): Show => ({ kind, at, seed, from: 0, to: 0 })
 const FOE = { key: 'f', name: 'F', done: 1, total: 4, before: 0, at: 0 }
+/** Both in a blow, when they take the most room. */
+const FIGHT: Champion[] = [
+  { figure: fakeFigure('seraph-4'), seat: 'left', strikeAt: 1, comesAt: 0, fallsAt: 0, glow: [255, 200, 90] },
+  { figure: fakeFigure('boss'), seat: 'right', strikeAt: 1, comesAt: 0, fallsAt: 0, glow: null },
+]
 const STORM = { ...NO_OMEN, leaves: 3 as const, stormAt: 1 }
 
 /** The tile of an awakening, with its picture made ready. */
@@ -69,11 +77,11 @@ test('a dark tower has no tile, and without houses there is no village', () => {
 
 test('all tiles together stay under what one drawing may hold, whatever the size of pane and cell', () => {
   resetStage()
-  for (const cell of [{ width: 7, height: 15 }, { width: 10, height: 22 }, { width: 11, height: 25 }, { width: 13, height: 29 }, { width: 14, height: 30 }, { width: 20, height: 44 }]) {
+  for (const cell of [{ width: 7, height: 15 }, { width: 10, height: 22 }, { width: 11, height: 25 }, { width: 13, height: 29 }, { width: 14, height: 30 }, { width: 19, height: 41 }, { width: 20, height: 44 }, { width: 23, height: 50 }, { width: 25, height: 55 }, { width: 28, height: 60 }, { width: 30, height: 65 }, { width: 31, height: 66 }]) {
     for (const columns of [30, 58, 80, 96]) {
       const rows = Math.round((columns * cell.width) / 2.5 / cell.height)
-      const stage: Stage = { ...stageOf(), view: viewOf(columns, rows, cell), omen: STORM, foe: FOE }
-      for (const kind of ['ray', 'felled', 'fireworks'] as const) {
+      const stage: Stage = { ...stageOf(), view: viewOf(columns, rows, cell), omen: { ...STORM, hasDragon: true }, foe: FOE, champions: FIGHT }
+      for (const kind of ['ray', 'felled', 'fireworks', 'pact', 'rise'] as const) {
         expect(totalOf(stage.view, tilesOf(ART, stage, show(kind))) <= MAX_TREE_BYTES).toBe(true)
       }
       const [whole, ...others] = tilesOf(ART, stage, show('awaken'))
@@ -91,6 +99,18 @@ test('on a pane too large for all the pixels the picture is coarser and still wh
   const { rgba, width, height } = paintTile(ART, stage, whole, 2000, show('awaken'))
   expect([width, height]).toEqual([624, 247])
   expect(decode(rgba).length).toBe(width * height * 4)
+})
+
+test('the awakening leaves no line clear between rows of cells of a broken height', () => {
+  resetStage()
+  const cell = { width: 30, height: 65 }
+  const stage: Stage = { ...stageOf(), view: viewOf(80, 15, cell) }
+  const { rgba, width, height } = paintTile(ART, stage, readyTile(ART, stage), 2000, show('awaken'))
+  const pixels = decode(rgba)
+  const middle = Array.from({ length: height }, (_, y) => pixels[(y * width + (width >> 1)) * 4 + 3])
+  const [first, last] = [middle.findIndex(a => a !== 0), middle.findLastIndex(a => a !== 0)]
+  expect(last - first).toBeGreaterThan(height / 2)
+  expect(middle.slice(first, last + 1).filter(a => a === 0).length).toBe(0)
 })
 
 test('tiles that overlap show the same pixels', () => {
@@ -226,3 +246,59 @@ test('a ray finds its window dark and leaves it lit', () => {
   expect(windowOf(LIT, stage, tile, 0, -100, ray)).toBe(80)
   expect(windowOf(LIT, stage, tile, 0, RAY_MS, ray)).toBe(180)
 })
+
+test('the knight and the dragon have a tile each, and the pointer finds them', () => {
+  const stage: Stage = { ...stageOf(), champions: FIGHT }
+  const keys = tilesOf(ART, stage, null).map(t => t.key)
+  expect(keys.filter(k => k.startsWith('champion'))).toEqual(['champion-left-blow', 'champion-right-blow'])
+  // the wider tile of a blow has a key of its own, so its picture is never squeezed into the one that stands there
+  expect(tilesOf(ART, { ...stage, champions: FIGHT.map(c => ({ ...c, strikeAt: 0 })) }, null).map(t => t.key).filter(k => k.startsWith('champion'))).toEqual(['champion-left', 'champion-right'])
+  const knight = toCells(stage.view, 112, 330)
+  const dragon = toCells(stage.view, 890, 330)
+  expect(zoneAt(stage, knight.column, knight.row)).toBe(KNIGHT_ID)
+  expect(zoneAt(stage, dragon.column, dragon.row)).toBe(DRAGON_ID)
+})
+
+test('where the tile of a figure overlaps the one of the sky both show the same pixels', () => {
+  resetStage()
+  const stage: Stage = { ...stageOf(), omen: { ...STORM, hasDragon: true }, champions: FIGHT.map(c => ({ ...c, strikeAt: 0 })) }
+  const tiles = tilesOf(ART, stage, null)
+  const figure = tiles.find(t => t.key === 'champion-left')
+  const sky = tiles.find(t => t.key === 'sky-0')
+  if (figure === undefined || sky === undefined) throw new Error('no tiles')
+  const column = Math.max(figure.patch.column, sky.patch.column) + 1
+  const row = Math.max(figure.patch.row, sky.patch.row)
+  expect(column < Math.min(figure.patch.column + figure.patch.columns, sky.patch.column + sky.patch.columns)).toBe(true)
+  expect(row < Math.min(figure.patch.row + figure.patch.rows, sky.patch.row + sky.patch.rows)).toBe(true)
+  const pixel = (tile: Tile) => {
+    const { rgba, width } = paintTile(ART, stage, tile, 1000, null)
+    const cellW = width / tile.patch.columns
+    const at = (Math.floor((row - tile.patch.row) * cellW * 2.2) * width + Math.floor((column - tile.patch.column) * cellW)) * 4
+
+    return [...decode(rgba).slice(at, at + 4)]
+  }
+  expect(pixel(figure)).toEqual(pixel(sky))
+})
+
+test('beside a bar at rest the dragon keeps its pictures, and shows what the foe has lost since', () => {
+  resetStage()
+  const boss = FIGHT.map(c => ({ ...c, strikeAt: 0 })).slice(1)
+  const at = (foe: Foe, now: number): string => {
+    const stage: Stage = { ...stageOf(), champions: boss, foe }
+    const tile = tilesOf(ART, stage, null).find(t => t.key === 'champion-right')
+    if (tile === undefined) throw new Error('no tile')
+
+    return paintTile(ART, stage, tile, now, null).rgba
+  }
+  const full = { ...FOE, done: 0, total: 1 }
+  const beaten = { ...FOE, done: 1, total: 1 }
+  expect(at(full, 24_000)).toBe(at(full, 48_000))
+  expect(at(beaten, 48_000)).toBe(paintedAnew(at, beaten, 48_000))
+})
+
+/** The same picture made with nothing kept. */
+function paintedAnew(at: (foe: Foe, now: number) => string, foe: Foe, now: number): string {
+  resetStage()
+
+  return at(foe, now)
+}

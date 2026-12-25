@@ -368,9 +368,15 @@ function mockDisk(on: On, env: Record<string, string> = { HOME }): Disk {
   })
   on('fs.read', (_$, e) => {
     const text = files.get(e.path)
-    if (text === undefined) throw new Error(`ENOENT ${e.path}`)
+    if (text === undefined) return { deny: `ENOENT ${e.path}` } as never
 
     return { value: text }
+  })
+  on('fs.stat', (_$, e) => {
+    const text = files.get(e.path)
+    if (text === undefined) return { deny: `ENOENT ${e.path}` } as never
+
+    return { value: { kind: 'file', size: text.length, mtimeMs: mtimes.get(e.path) ?? NOW, isLink: false, version: 1 } } as never
   })
   on('fs.list', (_$, e) => {
     if (disk.isBroken) throw new Error('EIO')

@@ -6,7 +6,7 @@ const BEFORE = /^(?:\(\s*|\w+=\S*\s+|(?:time|env)\s+|nice(?: -n ?\d+)?\s+|timeou
 const PARTS = /&&|\|\||[;|\n]/
 /** Text inside a command line that is not a command: the body of a here-document, what stands in quotes, and comments. */
 const HEREDOC = /<<-?[ \t]*(['"]?)(\w+)\1([^\n]*)\n[\s\S]*?\n[ \t]*\2\b/g
-const QUOTED = /'[^']*'|"(?:\\[\s\S]|[^"\\])*"|(?<=^|\s)#[^\n]*/g
+export const QUOTED = /'[^']*'|"(?:\\[\s\S]|[^"\\])*"|(?<=^|\s)#[^\n]*/g
 const ANSI = /\u001b\[[0-9;]*m/g
 
 /** Summary lines that tell of a failed test, per runner. A line that only talks of failures, such as a test's name, is none. */

@@ -67,7 +67,7 @@ export type TrackedPlan = { path: string; plan: Plan | null; lastTouchedAt: numb
 /** The plan files the session follows, in order of first touch, and whether the user pinned one by hand (touches then add none). */
 export type PlanState = { plans: TrackedPlan[]; isPinned: boolean }
 /** Which view the pane shows, which phase the user moved the focus to (null follows the current phase), and when. */
-export type PlanView = { view: 'todo' | 'flow' | 'plan' | 'land'; focus: number | null; pressedAt: number }
+export type PlanView = { view: 'todo' | 'flow' | 'plan' | 'land' | 'knight'; focus: number | null; pressedAt: number }
 
 /** What this session publishes so another tab (or this one, after a while) can resume it: `asks` = the last answer ends with a question; `askingTool` = the tool whose permission dialog is open. */
 export type Resume = { lastPrompt: string; reply: string; next: string; asks: boolean; isAsking: boolean; askingTool: string; askingSince: number; lastTurnAt: number }
@@ -100,8 +100,10 @@ export type FlowTask = { key: string; name: string; title: string; tag: string; 
 export type FlowNews = { title: string; text: string; when: string }
 /** A task that reached production this month: a house beside the castle. `link` is the request a press copies, '' without one. */
 export type Built = { key: string; title: string; at: number; link: string }
-/** What crosses the painting once: a ray to a window, the title of a beaten phase, the tree's awakening, or fireworks. */
-export type ShowKind = 'ray' | 'felled' | 'awaken' | 'fireworks'
+/** What crosses the painting once: a ray to a window, the title of a beaten phase, a knight's contract or its next stage, the tree's awakening, or fireworks. */
+export type ShowKind = 'ray' | 'felled' | 'pact' | 'rise' | 'awaken' | 'fireworks'
+/** The dragon of the last phase: its tasks done, when it landed, was last hit, and falls (0 for not yet). */
+export type Boss = { key: string; done: number; comesAt: number; hitAt: number; fallsAt: number }
 /** The show that runs: when it began, what picks its colours and paths, and how many window groups were lit before and are lit now. */
 export type Show = { kind: ShowKind; at: number; seed: number; from: number; to: number }
 /** The signs in the sky: how thick leaves fall and whether they are embers, when a storm came (0 for none) and since when it clears (0 while it stands). */
@@ -148,8 +150,26 @@ export type NightMeter = { last: NightCost; sum: NightCost }
  */
 export type NightRun = { phase: '' | 'late' | 'on' | 'reset'; sent: number; itemId: string; claimedAt: number; turnId: string; nightTurnId: string; idleSince: number; until: number; block: string; blockedSince: number; background: string[]; orphans: string[]; meter: NightMeter | null }
 
+/** The three schools of knights: what the user does feeds one of them. */
+export type School = 'ash' | 'judge' | 'warden'
+export type Rarity = 'common' | 'rare' | 'epic' | 'legendary'
+/** A line of knights; each has one picture per stage. */
+export type LineId = 'dragon' | 'seraph' | 'tree'
+/**
+ * Something that happened and that no window has shown yet. `level` = a level reached, with the line of the seal it gave; `seal` = the
+ * extra seal of a beaten dragon; `pact` = the contract, `rise` = a new stage. `stage` and `level` are the knight's at that moment.
+ */
+export type Reveal = { id: string; kind: 'pact' | 'rise' | 'seal' | 'level'; line: LineId | null; stage: number; level: number; at: number }
+/**
+ * The knight as its file holds it: numbers, line names, dates and hashes, never a title or a path. `line` = the contract, `chosen` = the
+ * line paid for with seals before it, `seen` = the slots of the collection (`dragon-1`), `paid` = hashes of the phases whose dragon was paid.
+ */
+export type Knight = { v: 1; essence: number; schools: Record<School, number>; line: LineId | null; chosen: LineId | null; seals: Partial<Record<LineId, number>>; seen: string[]; hall: Array<{ line: LineId; at: number }>; reveals: Reveal[]; paid: string[]; bornAt: number }
+/** One thing the user did that makes the knight grow; `key` names the phase of a dragon, so that it is paid once. */
+export type Deed = { kind: 'prompt' | 'edit' | 'task' | 'agent' | 'test' | 'commit' | 'merge' | 'dragon'; key?: string }
+
 declare module 'claude-code' {
   interface PluginState {
-    'task-progress': { testimony: Testimony; night: NightQueue; nightRun: NightRun; prod: ProdRun[]; chronicle: Chronicle; council: Council | null; councilIds: string[]; todos: Item[]; tasks: Item[]; startedAt: number; finishedAt: number; idleCalls: number; sessions: SessionRow[]; gauges: GaugeState | null; quotas: AccountQuota[]; activity: Activity; repos: Repo[]; plan: PlanState | null; planView: PlanView; resume: Resume; autonomy: Autonomy; wasRaised: boolean; watches: Watch[]; board: Board | null; openTask: string; givenName: string; away: Away; hovered: string; show: Show | null; omen: Omen; foe: Foe | null; edits: OwnEdit[] }
+    'task-progress': { testimony: Testimony; night: NightQueue; nightRun: NightRun; prod: ProdRun[]; chronicle: Chronicle; council: Council | null; councilIds: string[]; todos: Item[]; tasks: Item[]; startedAt: number; finishedAt: number; idleCalls: number; sessions: SessionRow[]; gauges: GaugeState | null; quotas: AccountQuota[]; activity: Activity; repos: Repo[]; plan: PlanState | null; planView: PlanView; resume: Resume; autonomy: Autonomy; wasRaised: boolean; watches: Watch[]; board: Board | null; openTask: string; givenName: string; away: Away; hovered: string; show: Show | null; omen: Omen; foe: Foe | null; boss: Boss | null; strikeAt: number; edits: OwnEdit[]; knight: Knight | null; knightProblem: string; lookedLine: LineId | ''; deeds: Deed[] }
   }
 }

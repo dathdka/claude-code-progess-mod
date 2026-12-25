@@ -53,9 +53,12 @@ export function litPixels(scene: Scene, lit: number): Uint8Array {
   return out
 }
 
-/** The painting in `columns` x `rows` cells: the terminal keeps its aspect and centres it. Finer cells than the painting are halved, so no more is painted than can be seen. */
+/** A cell this wide belongs to a screen with two pixels or more for each point. */
+const FINE_CELL = 16
+
+/** The painting in `columns` x `rows` cells: the terminal keeps its aspect and centres it. Finer cells than the painting are halved, so no more is painted than can be seen; an odd one only on a fine screen, where half a pixel does not show. */
 export function viewOf(columns: number, rows: number, cell: { width: number; height: number }): View {
-  const isFine = columns * cell.width > SCENE_W && cell.width % 2 === 0 && cell.height % 2 === 0
+  const isFine = columns * cell.width > SCENE_W && (cell.width >= FINE_CELL || (cell.width % 2 === 0 && cell.height % 2 === 0))
   const cellW = isFine ? cell.width / 2 : cell.width
   const cellH = isFine ? cell.height / 2 : cell.height
   const scale = Math.min((columns * cellW) / SCENE_W, (rows * cellH) / SCENE_H)

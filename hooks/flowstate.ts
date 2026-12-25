@@ -51,7 +51,7 @@ async function runBoard($: EngineInterface, args: readonly string[], timeoutMs: 
   }
   const reason = ran.stderr.trim().split('\n').at(-1) ?? ''
   await logOnce($, 'could not read the board', new Error(reason))
-  await update($, boardAtom, last => ({ ...(last ?? NO_BOARD), problem: `Chưa cập nhật được bảng việc: ${reason === '' ? 'script không trả về bảng' : reason}` }))
+  await update($, boardAtom, last => ({ ...(last ?? NO_BOARD), problem: `Bảng việc lỗi: ${reason === '' ? 'script không trả về bảng' : reason}` }))
 
   return false
 }

@@ -69,17 +69,30 @@ function stepOf(pixel: number, foot: number, grain: number): number {
   return channel(0, GOLD[0]) | channel(8, GOLD[1]) | channel(16, GOLD[2])
 }
 
+/** The row with as many lines as lie before the next one: where cells have a broken height the last line is told twice, so that none stays clear. */
+function filled(row: Uint8Array, width: number, lines: number): Uint8Array {
+  const line = width * 4
+  if (row.length === 0 || row.length >= lines * line) return row
+  const out = new Uint8Array(lines * line)
+  out.set(row)
+  for (let at = row.length; at < out.length; at += line) out.set(row.subarray(row.length - line), at)
+
+  return out
+}
+
 /** One more row: `lit` is its picture now, `before` that with the windows still dark. */
 export function addRow(to: Ready, lit: Uint8Array, before: Uint8Array): void {
   const { view } = to
   const { width } = patchSize(view, wholePatch(view))
   const from = Math.round(to.rowsDone * view.cellH) * width
-  const now = wordsOf(lit)
-  const then = wordsOf(before)
+  const lines = Math.round((to.rowsDone + 1) * view.cellH) - Math.round(to.rowsDone * view.cellH)
+  const whole = filled(lit, width, lines)
+  const now = wordsOf(whole)
+  const then = wordsOf(filled(before, width, lines))
   const count = Math.min(now.length, to.step.length - from)
   const late: number[] = []
   const darkStep: number[] = []
-  to.base.set(lit.subarray(0, count * 4), from * 4)
+  to.base.set(whole.subarray(0, count * 4), from * 4)
   for (let i = 0, y = 0; i < count; y += 1) {
     const dy = (from / width + y + 0.5 - view.top) / view.scale - HEART.y
     const foot = 1 - smooth(FOOT_FROM, SCENE_H, dy + HEART.y)
