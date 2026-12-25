@@ -16,7 +16,7 @@ const TRAIL_ENDS_MS = 1300
 const FILLS_MS = 900
 
 /** The bar at the painting's foot, in scene pixels. */
-const BAR = { x0: 280, x1: 760, y0: 389, y1: 399 }
+export const BAR = { x0: 280, x1: 760, y0: 389, y1: 399 }
 const EDGE = 2.4
 const FRAME: Rgb = [150, 122, 70]
 const EMPTY: Rgb = [16, 14, 20]

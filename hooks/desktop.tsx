@@ -1,17 +1,23 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, RenderElement, RenderInput } from 'claude-code'
 
-import { encode, toCells, viewOf } from './canvas'
+import { decode, encode, toCells, viewOf } from './canvas'
 import { placeOf } from './champion'
 import type { Champion } from './champion'
 import { championsNow } from './champions'
+import type { SheetKind } from './deskfigures'
+import { castleLayer, layersOf } from './deskmotion'
+import type { DeskPictures, Layer } from './deskmotion'
 import { FIGURES } from './figures'
 import { DEFAULT_BODY_ROWS } from './layout'
+import { TOUCH_KEY, redrawDeskAt, setDeskStage } from './living'
+import type { Living } from './living'
 import { pictureFile, pictureLayout } from './picture'
 import type { PictureLimits } from './picture'
 import { showView } from './planstate'
 import type { Measure } from './ruler'
 import { DRAGON_ID, KNIGHT_ID } from './stage'
+import type { Stage } from './stage'
 import { COLORS } from './style'
 import { logOnce } from './watch'
 import { WINDOWS } from './world'
@@ -43,6 +49,9 @@ const MAX_ROWS = 1000
 
 /** The shape of the app's monospaced cell: only its proportions count here. */
 const CELL = { width: 1, height: 2 }
+/** The same as the app was measured to have it: the painting fills its box from side to side, and the pointer is told in cells. */
+const POINTER_CELL = { width: 43, height: 100 }
+const DESK_DIR = 'assets/desk'
 
 /** The last painting read: a pane draws again far more often than another window lights. */
 let kept: { file: string; png: string } | undefined
@@ -67,8 +76,8 @@ export function paneUi($: EngineInterface, e: RenderInput<'Pane'>): Ui {
 /** The small pictures of the knight's collection, by their files. */
 const cards = new Map<string, string>()
 
-/** A PNG file as base64; undefined when it cannot be read. */
-async function pngOf($: EngineInterface, file: string): Promise<string | undefined> {
+/** A picture's file as base64; undefined when it cannot be read. */
+async function bytesOf($: EngineInterface, file: string): Promise<string | undefined> {
   try {
     const { base64 } = await $.fs.read(file, { as: 'bytes' })
 
@@ -83,7 +92,7 @@ async function pngOf($: EngineInterface, file: string): Promise<string | undefin
 async function paintingOf($: EngineInterface, lit: number): Promise<string | undefined> {
   const file = pictureFile($.plugin.root, lit)
   if (kept?.file === file) return kept.png
-  const png = await pngOf($, file)
+  const png = await bytesOf($, file)
   if (png !== undefined) kept = { file, png }
 
   return png
@@ -92,7 +101,7 @@ async function paintingOf($: EngineInterface, lit: number): Promise<string | und
 /** The pictures of `files` that can be read, for the knight's collection. */
 export async function cardsOf($: EngineInterface, files: readonly string[]): Promise<ReadonlyMap<string, string>> {
   for (const file of files) {
-    const png = cards.get(file) ?? (await pngOf($, file))
+    const png = cards.get(file) ?? (await bytesOf($, file))
     if (png !== undefined) cards.set(file, png)
   }
 
@@ -140,23 +149,108 @@ async function figuresOn($: EngineInterface, e: RenderInput<'Pane'>, size: { col
   })
 }
 
-/** The painting in the desktop app: a still picture given as bytes, as the app opens no files. Undefined when the pane is too small or the picture cannot be read. */
-export async function desktopScene($: EngineInterface, e: RenderInput<'Pane'>, available: number, bodyRows: number, lit: number) {
+/** The small pictures the painting's animations are made of, once they were read. */
+let pictures: DeskPictures | undefined
+async function picturesOf($: EngineInterface): Promise<DeskPictures | undefined> {
+  if (pictures !== undefined) return pictures
+  try {
+    const { base64 } = await $.fs.read(`${$.plugin.root}/${DESK_DIR}/pictures.json`, { as: 'bytes' })
+    pictures = JSON.parse(new TextDecoder().decode(decode(base64 ?? ''))) as DeskPictures
+  } catch (error) {
+    await logOnce($, 'could not read the pictures that move in the desktop app', error)
+  }
+
+  return pictures
+}
+
+/** The sheets of the figures that stand now, by their files: another figure or another blow lets the others go. */
+let sheets = new Map<string, string>()
+const sheetFiles = (root: string, small: DeskPictures, name: string, kind: SheetKind): string[] => Array.from({ length: small.sheets[`${name}-${kind}`] ?? 0 }, (_, i) => `${root}/${DESK_DIR}/${name}-${kind}-${i}.avif`)
+
+/** The parts of a sheet when all of them were read. */
+function partsOf(files: readonly string[]): string[] | undefined {
+  const parts = files.flatMap(file => sheets.get(file) ?? [])
+
+  return parts.length === 0 || parts.length < files.length ? undefined : parts
+}
+
+/** The fine painting read last. */
+let castle: { file: string; avif: string } | undefined
+async function castleOf($: EngineInterface, lit: number): Promise<string | undefined> {
+  const file = `${$.plugin.root}/${DESK_DIR}/castle-${String(lit).padStart(2, '0')}.avif`
+  if (castle?.file === file) return castle.avif
+  const avif = await bytesOf($, file)
+  if (avif !== undefined) castle = { file, avif }
+
+  return avif
+}
+
+/** Reads the sheets the figures need now, and those of a blow, which has no time to wait for them. */
+async function readSheets($: EngineInterface, small: DeskPictures, stage: Stage): Promise<void> {
+  const kinds: readonly SheetKind[] = stage.isMoving ? ['idle', 'strike', 'fade'] : ['idle']
+  const files = stage.champions.flatMap(({ seat, figure }) => kinds.filter(kind => kind !== 'fade' || seat === 'right').flatMap(kind => sheetFiles($.plugin.root, small, figure.name, kind)))
+  const read = await Promise.all(files.map(async file => [file, sheets.get(file) ?? (await bytesOf($, file))] as const))
+  sheets = new Map(read.flatMap(([file, data]) => (data === undefined ? [] : [[file, data] as const])))
+}
+
+/** The markup of each layer as it was first made: the same one again lets its animations run on. */
+let drawn = new Map<string, { name: string; source: string }>()
+function sourcesOf(layers: readonly Layer[], now: number): Array<{ slot: string; alt: string; source: string }> {
+  drawn = new Map(layers.map(({ slot, name, make }) => {
+    const last = drawn.get(slot)
+
+    return [slot, last?.name === name ? last : { name, source: make(now) }]
+  }))
+
+  return layers.map(({ slot, alt }) => ({ slot, alt, source: drawn.get(slot)?.source ?? '' }))
+}
+
+/** What moves over the painting, each layer an SVG as wide as the painting, and over all a clear one that feels the pointer. */
+async function motionOn($: EngineInterface, e: RenderInput<'Pane'>, size: { columns: number; rows: number }, lit: number, now: number) {
+  if (e.surface !== 'desktop') return undefined
+  const small = await picturesOf($)
+  if (small === undefined) return undefined
+  const { stage, show, lit: shown, changesAt } = await setDeskStage($, size, POINTER_CELL, lit, now)
+  await readSheets($, small, stage)
+  const avif = await castleOf($, shown)
+  const { layers, changesAt: endsAt } = layersOf(stage, show, small, now, (name, kind) => partsOf(sheetFiles($.plugin.root, small, name, kind)))
+  redrawDeskAt([changesAt, endsAt])
+  const { Box, Client, Svg } = $.ui.resolve(e)
+  const nodes = [
+    ...sourcesOf(avif === undefined ? layers : [castleLayer(shown, avif), ...layers], now).map(({ slot, alt, source }) => (
+      <Box key={`layer-${slot}`} position="absolute" left={0} top={0} width={size.columns} height={size.rows} justifyContent="center" alignItems="center">
+        <Svg source={source} alt={alt} />
+      </Box>
+    )),
+    <Box position="absolute" left={0} top={0} width={size.columns} height={size.rows}>
+      <Client key={TOUCH_KEY} module="./touch.tsx" props={{ columns: size.columns, rows: size.rows }} width={size.columns} height={size.rows} />
+    </Box>,
+  ]
+
+  return { nodes, lit: shown, isPainted: avif !== undefined, living: { stage, tiles: [] } satisfies Living }
+}
+
+/** The painting in the desktop app: a picture given as bytes, as the app opens no files, with all that moves over it. Without the pictures for that the knight and the dragon stand still on it. Undefined when the pane is too small or the painting cannot be read. */
+export async function desktopScene($: EngineInterface, e: RenderInput<'Pane'>, available: number, bodyRows: number, lit: number, now: number) {
   if (e.surface !== 'desktop') return undefined
   const size = pictureLayout(available, bodyRows, undefined, DESKTOP_LIMITS)
-  const png = size === undefined ? undefined : await paintingOf($, lit)
-  if (size === undefined || png === undefined) return undefined
+  if (size === undefined) return undefined
+  const motion = await motionOn($, e, size, lit, now)
+  const shown = motion?.lit ?? lit
+  // the picture a terminal gets stands in for the fine one
+  const png = motion?.isPainted === true ? undefined : await paintingOf($, shown)
+  if (png === undefined && motion?.isPainted !== true) return undefined
   const { Box, Image } = $.ui.resolve(e)
   const node = (
     <Box width={available} justifyContent="center" flexShrink={0}>
       <Box width={size.columns} height={size.rows} flexShrink={0}>
-        <Image key="citadel" source={{ png }} columns={size.columns} rows={size.rows} alt={`Citadel, ${lit} of ${WINDOWS.length} windows lit`} />
-        {await figuresOn($, e, size)}
+        {png !== undefined && <Image key="citadel" source={{ png }} columns={size.columns} rows={size.rows} alt={`Citadel, ${shown} of ${WINDOWS.length} windows lit`} />}
+        {motion?.nodes ?? (await figuresOn($, e, size))}
       </Box>
     </Box>
   )
 
-  return { node, rows: size.rows, living: undefined }
+  return { node, rows: size.rows, living: motion?.living }
 }
 
 const isMeasure = (data: unknown): data is Measure => {

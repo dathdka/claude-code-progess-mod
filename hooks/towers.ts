@@ -19,7 +19,7 @@ export const SEATS: ReadonlyArray<{ x: number; y: number; fire: Cut; windows: Cu
   return windows === undefined ? [] : [{ x: fire.x + fire.width / 2, y: fire.y, fire, windows }]
 })
 /** The two towers with a pointed roof: their fire burns inside, behind the openings, and only its light moves. */
-const INDOORS: ReadonlySet<number> = new Set([4, 5])
+export const INDOORS: ReadonlySet<number> = new Set([4, 5])
 /** The frames of one flicker, after which it repeats. */
 export const FLICKER_FRAMES = 12
 const FIRE_GLOW = 46

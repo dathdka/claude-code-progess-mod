@@ -2,7 +2,7 @@ import { SCENE_H, clamp01, dot, noise, pack, patchOver, patchSize, penOf, smooth
 import type { Patch, Rgb, View } from './canvas'
 
 /** The pillar of light a knight rises in, in scene pixels: its middle and half its width. */
-const PILLAR = { x: 112, reach: 112 }
+export const PILLAR = { x: 112, reach: 112 }
 /** The figure changes where the light hides it. */
 export const CHANGES_MS = 900
 export const RISE_MS = 4600
@@ -16,7 +16,7 @@ const FULL_SHARE = 256
 export const risePatch = (view: View): Patch | undefined => patchOver(view, PILLAR.x - PILLAR.reach, 0, PILLAR.x + PILLAR.reach, SCENE_H)
 
 /** How strong the light is: it falls, stands while the figure changes, and thins out. */
-const strengthAt = (ms: number): number => smooth(0, CHANGES_MS * 0.7, ms) * (1 - 0.72 * smooth(CHANGES_MS + 250, CHANGES_MS + 1100, ms)) * (1 - smooth(RISE_MS - FADES_MS, RISE_MS, ms))
+export const strengthAt = (ms: number): number => smooth(0, CHANGES_MS * 0.7, ms) * (1 - 0.72 * smooth(CHANGES_MS + 250, CHANGES_MS + 1100, ms)) * (1 - smooth(RISE_MS - FADES_MS, RISE_MS, ms))
 
 /** The pillar over what stands there, and sparks that rise in it. */
 export function paintRise(view: View, patch: Patch, color: Rgb, seed: number, ms: number, out: Uint8Array): void {

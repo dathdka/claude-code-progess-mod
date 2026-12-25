@@ -7,13 +7,14 @@ import { shineFirework } from './sprites'
 export type Burst = { x: number; y: number; delay: number; seed: number }
 
 export const BURST_MS = 2100
-const RISE_MS = 380
-const REACH = 88
+/** How long a rocket climbs. */
+export const CLIMB_MS = 380
+export const REACH = 88
 /** How far a burst sinks while it goes out. */
-const FALL = 22
+export const FALL = 22
 const TRAIL: ReadonlyArray<{ back: number; light: number }> = [{ back: 0, light: 1 }, { back: 0.05, light: 0.5 }, { back: 0.1, light: 0.22 }]
 /** The colours of the four painted fireworks: gold, amber, teal, rose. */
-const COLORS: readonly Rgb[] = [[255, 214, 120], [255, 150, 62], [112, 235, 206], [255, 172, 188]]
+export const COLORS: readonly Rgb[] = [[255, 214, 120], [255, 150, 62], [112, 235, 206], [255, 172, 188]]
 /** The sky on both sides of the tree. */
 const SHOW: ReadonlyArray<Omit<Burst, 'seed'>> = [
   { x: 136, y: 110, delay: 0 },
@@ -65,13 +66,13 @@ const embersAt = (beat: number, share: number): number[] => Array.from({ length:
 export function paintBurst(view: View, patch: Patch, burst: Burst, ms: number, firework: Uint8Array, out: Uint8Array): void {
   if (ms < 0 || ms > BURST_MS) return
   const color = COLORS[burst.seed % COLORS.length] ?? COLORS[0]!
-  if (ms < RISE_MS) {
-    const up = ms / RISE_MS
+  if (ms < CLIMB_MS) {
+    const up = ms / CLIMB_MS
     for (const { back, light } of TRAIL) spark(view, patch, burst.x, burst.y + REACH * 0.9 * (1 - up + back) ** 2, 2.4, color, light, out)
 
     return
   }
-  const t = (ms - RISE_MS) / (BURST_MS - RISE_MS)
+  const t = (ms - CLIMB_MS) / (BURST_MS - CLIMB_MS)
   const reach = REACH * (0.12 + 0.88 * (1 - (1 - t) ** 3))
   const fade = Math.min(1, (1 - t) * 1.5) ** 1.3
   const light = 1.25 * fade

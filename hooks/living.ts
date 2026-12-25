@@ -18,6 +18,7 @@ import { DRAGON_ID, FRAME_MS, KNIGHT_ID, isShowReady, isTileMoving, paintTile, p
 import { parseSprites } from './sprites'
 import type { Art, Rgba, Stage, Tile } from './stage'
 import { FOE_MS } from './foe'
+import { litDuring } from './deskmotion'
 import { showView } from './planstate'
 import { fillTell } from './tell'
 import type { Touch } from './touch'
@@ -60,6 +61,10 @@ let isRunning = false
 /** A show is being looked for or made ready: a second call has nothing to do. */
 let isBeginning = false
 let art: Art | undefined
+/** The painting was last drawn in the desktop app, which plays its animations by itself: nothing is painted here. */
+let isDesk = false
+/** When the desktop app's painting is next drawn anew by itself; 0 for never. */
+let deskChangesAt = 0
 let stage: Stage | undefined
 let towers: Tower[] = []
 /** The tasks that had reached production at the last read; undefined before the first. */
@@ -91,6 +96,8 @@ export function configureLiving(options: Readonly<Record<string, unknown>>): voi
   isRunning = false
   isBeginning = false
   art = undefined
+  isDesk = false
+  deskChangesAt = 0
   stage = undefined
   towers = []
   knownBuilt = undefined
@@ -148,15 +155,49 @@ async function playing($: EngineInterface, painting: Art, on: Stage): Promise<Sh
   return show !== null && isShowReady(painting, on, show) ? show : null
 }
 
-/** Sets the stage for a picture of this size and paints its tiles as they are at `now`; undefined until the pixels are read. */
-export async function setStage($: EngineInterface, size: { columns: number; rows: number }, cell: CellPixels, lit: number, now: number): Promise<Living | undefined> {
-  if (art === undefined) return undefined
-  const painting = art
+/** All that stands in a picture of this size. */
+async function stageOf($: EngineInterface, size: { columns: number; rows: number }, cell: CellPixels, lit: number): Promise<Stage> {
   towers = seatSessions(await read($, sessions), towers)
   const omen = await read($, omenAtom)
   const foe = await read($, foeAtom)
   const champions = await championsNow($)
-  const next: Stage = { view: viewOf(size.columns, size.rows, cell), lit, towers, houses: housesOf((await read($, boardAtom))?.built ?? []), champions, omen: { ...omen, hasDragon: champions.some(c => c.seat === 'right') }, foe, isMoving: isMotionOn && !isStill }
+
+  return { view: viewOf(size.columns, size.rows, cell), lit, towers, houses: housesOf((await read($, boardAtom))?.built ?? []), champions, omen: { ...omen, hasDragon: champions.some(c => c.seat === 'right') }, foe, isMoving: isMotionOn && !isStill }
+}
+
+/** Sets the stage for the desktop app, which is given what moves as SVG: the stage, the show that plays, and the windows to show lit. */
+export async function setDeskStage($: EngineInterface, size: { columns: number; rows: number }, cell: CellPixels, lit: number, now: number): Promise<{ stage: Stage; show: Show | null; lit: number; changesAt: number }> {
+  const next = await stageOf($, size, cell, lit)
+  isDesk = true
+  stage = next
+  hiddenAt = undefined
+  const show = next.isMoving ? knownShow(await read($, showAtom)) : null
+
+  return { stage: next, show, ...litDuring(show, lit, now) }
+}
+
+/** The desktop app's painting is to be drawn again at the earliest of these times. */
+export function redrawDeskAt(times: readonly number[]): void {
+  const coming = times.filter(at => at > 0)
+  deskChangesAt = coming.length === 0 ? 0 : Math.min(...coming)
+}
+
+/** Draws the desktop app's painting anew when a figure's blow, a storm or the like ends before the next pulse. */
+async function redrawDesk($: EngineInterface): Promise<void> {
+  const at = deskChangesAt
+  const left = at - (await $.clock.now())
+  if (at === 0 || left > PULSE_MS) return
+  deskChangesAt = 0
+  if (left > 0) await $.clock.sleep(left)
+  $.ui.invalidate('ui.render')
+}
+
+/** Sets the stage for a picture of this size and paints its tiles as they are at `now`; undefined until the pixels are read. */
+export async function setStage($: EngineInterface, size: { columns: number; rows: number }, cell: CellPixels, lit: number, now: number): Promise<Living | undefined> {
+  if (art === undefined) return undefined
+  const painting = art
+  const next = await stageOf($, size, cell, lit)
+  isDesk = false
   stage = next
   hiddenAt = undefined
   const show = await playing($, painting, next)
@@ -217,7 +258,7 @@ async function endMoments($: EngineInterface): Promise<void> {
   const show = knownShow(await read($, showAtom))
   if (show?.kind === 'pact' || show?.kind === 'rise') await changeInLight($, now - show.at)
   // an awakening whose picture is gone, as after a reload or in a pane of another size, is over too
-  if (show === null || (now - show.at <= showLasts(show) && (art === undefined || stage === undefined || isShowReady(art, stage, show)))) return
+  if (show === null || (now - show.at <= showLasts(show) && (isDesk || art === undefined || stage === undefined || isShowReady(art, stage, show)))) return
   if (show.kind === 'awaken') resetAwaken()
   let isEnded = false
   await update($, showAtom, last => {
@@ -230,7 +271,7 @@ async function endMoments($: EngineInterface): Promise<void> {
 
 /** Runs the lights, the sky and the shows until nothing moves or nobody looks. */
 async function animate($: EngineInterface): Promise<void> {
-  if (isRunning || !isMotionOn || isStill) return
+  if (isRunning || isDesk || !isMotionOn || isStill) return
   isRunning = true
   try {
     for (let misses = 0; misses < MAX_MISSES && (await isWatched($)); ) {
@@ -275,7 +316,7 @@ async function beginNext($: EngineInterface): Promise<boolean> {
 
     return false
   }
-  if (due.kind === 'awaken') {
+  if (due.kind === 'awaken' && !isDesk) {
     await prepare($, due)
     if (!(await isWatched($))) {
       askShow(due)
@@ -298,11 +339,11 @@ async function beginDue($: EngineInterface): Promise<void> {
 
     return standAsIs($)
   }
-  if (isBeginning || art === undefined || stage === undefined) return
+  if (isBeginning || (art === undefined && !isDesk) || stage === undefined) return
   // set before the first wait: calls overlap, and two shows taken at once would leave one unseen
   isBeginning = true
   try {
-    if (await beginNext($)) void animate($)
+    if ((await beginNext($)) && !isDesk) void animate($)
   } finally {
     isBeginning = false
   }
@@ -311,7 +352,7 @@ async function beginDue($: EngineInterface): Promise<void> {
 /** Takes up the knight's news. A rise is taken only when it can play at once: from then on no other window can show it. */
 async function tellKnight($: EngineInterface): Promise<void> {
   const now = await $.clock.now()
-  if (stage === undefined || art === undefined || hiddenAt !== undefined) {
+  if (stage === undefined || (art === undefined && !isDesk) || hiddenAt !== undefined) {
     blindSince ??= now
     if (now - blindSince >= BLIND_MS) await revealKnight($, now, false)
 
@@ -329,9 +370,11 @@ async function tellKnight($: EngineInterface): Promise<void> {
 /** Starts what should move and does not: the lights when the window is looked at again, the shows that waited for it. */
 export async function pulse($: EngineInterface): Promise<void> {
   try {
+    if (isDesk) void redrawDesk($)
     await endMoments($)
     if (!(await isWatched($))) return
     await tellKnight($)
+    if (isDesk) return await beginDue($)
     if (stage === undefined || art === undefined || (hiddenAt !== undefined && (await $.clock.now()) - hiddenAt < HIDDEN_MS)) return
     await beginDue($)
     const [on, painting, now] = [stage, art, await $.clock.now()]
@@ -386,7 +429,7 @@ async function pressZone($: EngineInterface, id: string): Promise<void> {
 
     return
   }
-  const { isCopied } = await $.ui.copy({ text: built.link, surface: 'terminal' })
+  const { isCopied } = await $.ui.copy({ text: built.link, surface: isDesk ? 'desktop' : 'terminal' })
   $.ui.toast(isCopied ? `Đã copy link MR của: ${built.title}` : 'Không copy được')
 }
 
@@ -395,7 +438,9 @@ const isTouch = (data: unknown): data is Touch => typeof data === 'object' && da
 /** The pointer did something over the painting. The state is written only when it comes to another thing, as each write redraws the pane. */
 export async function touched($: EngineInterface, data: unknown): Promise<void> {
   if (!isTouch(data) || stage === undefined) return
+  const wasStill = isStill
   isStill = data.isMotionReduced === true
+  if (isDesk && wasStill !== isStill) $.ui.invalidate('ui.render')
   if (data.type === 'ready') return
   const id = data.type === 'leave' ? '' : zoneAt(stage, data.x, data.y)
   if ((await read($, hovered)) !== id) await update($, hovered, () => id)

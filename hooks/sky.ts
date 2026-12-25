@@ -8,11 +8,11 @@ type Area = { x0: number; y0: number; x1: number; y1: number; open: 'left' | 'ri
 export const NO_OMEN: Omen = { leaves: 0, isEmber: false, stormAt: 0, clearedAt: 0 }
 
 /** Where leaves fall: under the ends of the crown, clear of the knight. */
-const LANES: readonly Area[] = [{ x0: 262, y0: 46, x1: 352, y1: 188, open: 'left' }, { x0: 716, y0: 74, x1: 872, y1: 212, open: 'right' }]
+export const LANES: readonly Area[] = [{ x0: 262, y0: 46, x1: 352, y1: 188, open: 'left' }, { x0: 716, y0: 74, x1: 872, y1: 212, open: 'right' }]
 /** Where a storm stands: the sky on both sides, clear of the tree and of the towers' fires. */
-const SKIES: readonly Area[] = [{ x0: 0, y0: 0, x1: 330, y1: 214, open: 'left' }, { x0: 760, y0: 0, x1: SCENE_W, y1: 214, open: 'right' }]
+export const SKIES: readonly Area[] = [{ x0: 0, y0: 0, x1: 330, y1: 214, open: 'left' }, { x0: 760, y0: 0, x1: SCENE_W, y1: 214, open: 'right' }]
 
-const LEAVES: readonly number[] = [0, 4, 9, 18]
+export const LEAVES: readonly number[] = [0, 4, 9, 18]
 const GOLD = pack([255, 206, 104])
 const PALE = pack([255, 236, 178])
 const EMBER: Rgb = [255, 92, 34]
@@ -20,10 +20,10 @@ const EMBER_WORD = pack([255, 110, 48])
 const EMBER_CORE = pack([255, 196, 112])
 
 /** A storm comes in this time, goes in this time, and rains this long before it stands still. */
-const COMES_MS = 1400
+export const COMES_MS = 1400
 export const CLEARS_MS = 2200
 export const RAINS_MS = 45_000
-const RAIN_ENDS_MS = 4000
+export const RAIN_ENDS_MS = 4000
 const RAIN = pack([176, 198, 228])
 const DROPS = 70
 const DROP_LENGTH = 20
@@ -31,8 +31,8 @@ const DROP_SPEED = 0.62
 const DROP_SLANT = 0.22
 const CLOUD = pack([15, 18, 30])
 /** One bolt a side in this time; a flash is one short light, far below three a second. */
-const BOLT_EVERY_MS = 5200
-const BOLT_MS = 420
+export const BOLT_EVERY_MS = 5200
+export const BOLT_MS = 420
 const BOLT = pack([214, 226, 255])
 /** How much of a lightning's light the clouds take. */
 const FLASH = 0.55

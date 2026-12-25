@@ -8,11 +8,11 @@ export type Target = { x: number; y: number; x0: number; y0: number; x1: number;
 export const ARRIVES_MS = 850
 /** The lit window takes over from the dark one in this time. */
 const LIGHTS_MS = 220
-const FLARE_MS = 800
-const SPARKS = 22
+export const FLARE_MS = 800
+export const SPARKS = 22
 /** The last spark leaves this long after the first. */
-const SPREAD_MS = 260
-const FLIGHT_MS = ARRIVES_MS - 60
+export const SPREAD_MS = 260
+export const FLIGHT_MS = ARRIVES_MS - 60
 /** Where the light leaves the tree, and how far around it. */
 const CROWN = { x: 574, y: 66 }
 const CROWN_REACH = { x: 95, y: 26 }
@@ -23,7 +23,7 @@ const WHITE: Rgb = [255, 244, 214]
 const GOLD_WORD = pack(GOLD)
 const WHITE_WORD = pack(WHITE)
 /** Where a ray goes when the painting has no windows to light. */
-const HALL: Target = { x: 520, y: 210, x0: 500, y0: 195, x1: 540, y1: 225 }
+export const HALL: Target = { x: 520, y: 210, x0: 500, y0: 195, x1: 540, y1: 225 }
 /** A spark's tail, as a share of its way, and the points it is drawn with. */
 const TAIL = 0.13
 const TAIL_POINTS = 14
@@ -77,7 +77,7 @@ export function rayPatch(view: View, aims: readonly Target[]): Patch | undefined
 export const litShare = (ms: number): number => smooth(ARRIVES_MS - 40, ARRIVES_MS - 40 + LIGHTS_MS, ms)
 
 /** Where a spark is at `u` of its way: it swings out to its own side, then falls in faster and faster. */
-function wayOf(n: number, aim: Target): (u: number) => { x: number; y: number } {
+export function wayOf(n: number, aim: Pick<Target, 'x' | 'y'>): (u: number) => { x: number; y: number } {
   const start = { x: CROWN.x + (noise(n) - 0.5) * 2 * CROWN_REACH.x, y: CROWN.y + (noise(n + 0.37) - 0.5) * 2 * CROWN_REACH.y }
   const bend = { x: (start.x + aim.x) / 2 + (noise(n + 0.71) - 0.5) * 110, y: Math.min(start.y, aim.y) + (noise(n + 0.13) - 0.3) * 50 }
 
