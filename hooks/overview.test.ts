@@ -188,3 +188,10 @@ test('the sidebar lists the sessions the app started in the own account, and no 
   expect(listed([entry({ sessionId: 'me', account: 'A' }), ...others])).toEqual(['app'])
   expect(listed(others)).toEqual([])
 })
+
+test('of two accounts in one directory the sidebar lists the own one, and each row has its own label', () => {
+  const entries = ['me', 'same', 'other', 'untold'].map(sessionId => entry({ sessionId, account: 'A', isFromApp: true }))
+  const rows = buildRows('me', entries, [record({ sessionId: 'me', account: 'B' }), record({ sessionId: 'same', account: 'B' }), record({ sessionId: 'other', account: 'A' }), record({ sessionId: 'untold' })])
+  expect(rows.filter(r => r.isInSidebar).map(r => r.sessionId)).toEqual(['same'])
+  expect(Object.fromEntries(rows.map(r => [r.sessionId, r.account]))).toEqual({ same: 'B', other: 'A', untold: 'A' })
+})

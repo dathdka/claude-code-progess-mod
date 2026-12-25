@@ -69,7 +69,13 @@ test('a row kept from an older version, without the text it waits for, is still 
   expect(texts([old as SessionRow])[0]?.length).toBe(4)
 })
 
-test('beside the sidebar only its finished sessions are left out', () => {
+test('beside the sidebar only those of its sessions that wait are listed', () => {
   const rows = [waiting({ sessionId: 'w', isInSidebar: true }), row({ sessionId: 'b', isInSidebar: true }), finished({ sessionId: 'f', isInSidebar: true }), finished({ sessionId: 'cli' })]
-  expect(besideSidebar(rows).map(r => r.sessionId)).toEqual(['w', 'b', 'cli'])
+  expect(besideSidebar(rows).map(r => r.sessionId)).toEqual(['w', 'cli'])
+})
+
+test('for the desktop app each session is one row of three cells: name, what it waits for, and the figure at the edge', () => {
+  const groups = sessionGroups([waiting({ account: 'B' }), row({ name: 'beta' }), finished({ name: 'gamma' })], NOW, 30, true)
+  expect(groups.map(g => g.lines.map(l => l.cells.map(s => s.text)))).toEqual([[['alpha', 'Chờ OK: push', '4m']], [['beta', '', '1 / 3']], [['gamma', '', '4m']]])
+  expect(groups.map(g => g.lines[0]?.press?.name)).toEqual(['alpha', undefined, undefined])
 })

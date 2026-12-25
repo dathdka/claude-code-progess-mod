@@ -2364,7 +2364,7 @@ test('the band lists the other account\'s waiting session and no card while acti
   await ui.unmount()
 })
 
-test('in the desktop app the pane alone lists the sessions: no band, and no finished one of its sidebar', async ($, on) => {
+test('in the desktop app the pane alone lists the sessions: no band, and none of its sidebar that waits for nothing', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
   on('ui.status', () => ({ value: undefined }))
   const disk = mockDisk(on)
@@ -2372,6 +2372,7 @@ test('in the desktop app the pane alone lists the sessions: no band, and no fini
   disk.put(`${ROOT}/sessions/1.json`, registryFile({ pid: 1, sessionId: SELF, name: 'me' }))
   disk.put(`${ROOT}/sessions/2.json`, inApp(2, 'listed', 'claude-desktop'))
   disk.put(`${ROOT}/sessions/3.json`, inApp(3, 'typed', 'cli'))
+  disk.put(`${ROOT}/sessions/6.json`, JSON.stringify({ ...JSON.parse(inApp(6, 'working', 'claude-desktop')), status: 'busy' }))
   disk.put(`${HOME}/.claude-b/sessions/4.json`, inApp(4, 'elsewhere', 'claude-desktop'))
   disk.put(`${HOME}/.claude-b/sessions/5.json`, registryFile({ pid: 5, sessionId: 'd-5', name: 'delta', status: 'busy' }))
   disk.put(`${HOME}/.claude-b/task-progress/d-5.json`, recordFile({ sessionId: 'd-5', waiting: 'permission', waitingSince: NOW - 3 * MIN }))
@@ -2384,13 +2385,13 @@ test('in the desktop app the pane alone lists the sessions: no band, and no fini
   const shown = async (surface: 'terminal' | 'desktop') => {
     const ui = await $.ui.mount({ plugin: 'task-progress', surface, component: 'Pane', props: { title: 'Task progress', isFocused: true, placement: 'dock', bodyColumns: 60, scroll: { bodyRows: 60 } } as never, requestId: 'task-progress' })
     const names = []
-    for (const name of ['listed', 'typed', 'elsewhere']) if ((await ui.find({ type: 'Text', text: new RegExp(name) })) !== undefined) names.push(name)
+    for (const name of ['listed', 'typed', 'elsewhere', 'working']) if ((await ui.find({ type: 'Text', text: new RegExp(name) })) !== undefined) names.push(name)
     await ui.unmount()
 
     return names
   }
   expect(await shown('desktop')).toEqual(['typed', 'elsewhere'])
-  expect(await shown('terminal')).toEqual(['listed', 'typed', 'elsewhere'])
+  expect(await shown('terminal')).toEqual(['listed', 'typed', 'elsewhere', 'working'])
 })
 
 test('the card appears after ten idle minutes and goes on the next prompt', async ($, on) => {
@@ -2617,6 +2618,63 @@ test('the pane shows the quota of both accounts, also when the other one has no 
   expect(await ui.find({ type: 'Text', text: /A 5 giờ +35%/ })).toBeDefined()
   await ui.unmount()
 })
+
+test('in the desktop app the pane leaves the own quota and the repositories to the app, and names no section for those of several accounts', async ($, on) => {
+  mockUsage(on, { value: gaugeUsage(62, 31) })
+  on('session.cwd', () => ({ value: '/w/svc-a' }) as never)
+  const { clock, disk } = await repoSetup($, on)
+  gitWorld(disk, { '/w/svc-a': '/w/svc-a', '/w/svc-b': '/w/svc-b' }, { '/w/svc-a': '## main\n M x\n', '/w/svc-b': '## main\n M x\n' })
+  await edit($, '/w/svc-a/x.ts')
+  await edit($, '/w/svc-b/x.ts')
+
+  const shown = async (surface: 'terminal' | 'desktop') => {
+    const ui = await $.ui.mount({ plugin: 'task-progress', surface, component: 'Pane', props: { ...PANE_PROPS, bodyColumns: 60, scroll: { bodyRows: 60 } } as never, requestId: 'task-progress' })
+    const found = []
+    for (const text of [/^Hạn mức /, /Context/, /^A +5 giờ/, /^B +5 giờ/, /svc-a/, /svc-b/]) if ((await ui.find({ type: 'Text', text })) !== undefined) found.push(text.source)
+    await ui.unmount()
+
+    return found
+  }
+  expect(await shown('terminal')).toEqual(['^Hạn mức ', 'Context', 'svc-a', 'svc-b'])
+  expect(await shown('desktop')).toEqual([])
+
+  disk.put(`${ROOT}/task-progress/account.quota`, quotaFile(35))
+  await clock.advance(POLL_MS)
+  // one account: the app shows it
+  expect(await shown('desktop')).toEqual([])
+  disk.put(`${HOME}/.claude-b/task-progress/account.quota`, quotaFile(63))
+  await clock.advance(POLL_MS)
+  expect(await shown('desktop')).toEqual(['^A +5 giờ', '^B +5 giờ'])
+})
+
+for (const { told, by } of [
+  { told: 'the engine', by: (on: On) => (on('session.identity', () => ({ value: { kind: 'oauth-token', accountId: 'id-b' } }) as never), { HOME }) },
+  { told: 'the environment', by: () => ({ HOME, CLAUDE_CODE_ACCOUNT_UUID: 'id-b' }) },
+]) {
+  test(`a session of account B in the directory of A, as ${told} says, leaves the figures of A alone`, async ($, on) => {
+    const clock = mock.clock(on, { now: NOW })
+    on('ui.status', () => ({ value: undefined }))
+    on('session.measure', (_$, e) => ({ changed: e.changed }))
+    mockUsage(on, { value: gaugeUsage(62) })
+    const disk = mockDisk(on, by(on))
+    disk.put(`${HOME}/.claude.json`, JSON.stringify({ oauthAccount: { accountUuid: 'id-a' } }))
+    disk.put(`${HOME}/.claude-b/.claude.json`, JSON.stringify({ oauthAccount: { accountUuid: 'id-b' } }))
+    disk.put(`${ROOT}/task-progress/account.quota`, quotaFile(35))
+    await boot($)
+    await clock.settle()
+    await $.session.measure(measured(33))
+    expect(JSON.parse(disk.files.get(`${HOME}/.claude-b/task-progress/account.quota`) ?? '{}').rateLimits[0].percentUsed).toBe(33)
+    expect(disk.files.get(`${ROOT}/task-progress/account.quota`)).toBe(quotaFile(35))
+    // its record stays where the sessions are, and says whose it is
+    expect(JSON.parse(disk.files.get(`${ROOT}/task-progress/${SELF}.json`) ?? '{}').account).toBe('B')
+
+    await clock.advance(POLL_MS)
+    const ui = await mountOverview($)
+    expect(await ui.find({ type: 'Text', text: /B 5 giờ +33%/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^A 5 giờ 35%/ })).toBeDefined()
+    await ui.unmount()
+  })
+}
 
 /** The quota section as drawn: its title and the rows under it. */
 async function quotaLines(ui: Awaited<ReturnType<typeof mountOverview>>): Promise<string[]> {

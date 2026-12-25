@@ -2,7 +2,7 @@
 export type Account = { dir: string; label: string }
 
 export const DEFAULT_ACCOUNTS = '~/.claude=A,~/.claude-b=B'
-const LABEL = /^[A-Za-z0-9]{1,3}$/
+export const LABEL = /^[A-Za-z0-9]{1,3}$/
 
 const clean = (dir: string): string => (dir.length > 1 ? dir.replace(/\/+$/, '') : dir)
 
@@ -38,6 +38,17 @@ export function withOwnDir(accounts: readonly Account[], own: string): Account[]
   const dir = clean(own)
 
   return accounts.some(a => a.dir === dir) ? [...accounts] : [...accounts, { dir, label: '' }]
+}
+
+/** The account a Claude Code configuration file (`.claude.json`) is signed in to; undefined for a file without one. */
+export function signedInId(raw: string | undefined): string | undefined {
+  try {
+    const id = (JSON.parse(raw ?? '') as { oauthAccount?: { accountUuid?: unknown } } | null)?.oauthAccount?.accountUuid
+
+    return typeof id === 'string' && id !== '' ? id : undefined
+  } catch {
+    return undefined
+  }
 }
 
 export function labelOf(accounts: readonly Account[], dir: string): string {

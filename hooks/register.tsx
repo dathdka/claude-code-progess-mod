@@ -14,7 +14,7 @@ import { applyReading, cacheRoot, touchRepo } from './repos'
 import type { RootCache } from './repos'
 import { beginProd, configureProd, endProd, markProdRun, prodVerdict, startProd } from './prodgate'
 import { playDone, soundPath } from './sound'
-import { hasSessionIdChanged, pollSessions, publishProgress, publishQuota, readOwnEntry, readQuotas, removeRecord, resetSyncState } from './sync'
+import { isRecordStale, pollSessions, publishProgress, publishQuota, readOwnEntry, readQuotas, removeRecord, resetSyncState } from './sync'
 import { findRoot, logOnce, readStatus, readUsage, resetWatchState } from './watch'
 import { afterCall, clashBefore, closeTerritory, ownFiles, resetTerritory, takeUnpublished } from './territory'
 import type { Clash } from './territory'
@@ -83,7 +83,7 @@ async function refreshSessions($: EngineInterface): Promise<void> {
   if (isPolling) return
   isPolling = true
   try {
-    if ((await hasSessionIdChanged($)) || takeUnpublished()) await publishNow($)
+    if ((await isRecordStale($, accounts)) || takeUnpublished()) await publishNow($)
     const known = await readQuotas($, accounts, await read($, quotas))
     await update($, quotas, () => known)
     const rows = await pollSessions($, accounts)
@@ -255,7 +255,7 @@ async function refreshStatus($: EngineInterface) {
 
 /** Publishes the list and the resume fields together: the one way this session's record is written. */
 async function publishNow($: EngineInterface): Promise<void> {
-  await publishProgress($, [...(await read($, todos)), ...(await read($, tasks))], await read($, resumeAtom), await ownFiles($))
+  await publishProgress($, accounts, [...(await read($, todos)), ...(await read($, tasks))], await read($, resumeAtom), await ownFiles($))
 }
 
 /** The result of a call with what the other sessions' edits say about its file; an edit of this session goes into its record. */
@@ -376,9 +376,9 @@ export const register: Register = (on, options) => {
       description: 'Replay the work in the painting: /task-progress-chronicle [day|month|gif]',
     })
     await update($, activity, () => EMPTY_ACTIVITY)
-    await publishNow($)
     const parsed = parseAccounts(accountsConfig, (await $.env.get('HOME')) ?? '')
     accounts = parsed.accounts
+    await publishNow($)
     if (parsed.skipped.length > 0) await logOnce($, 'accounts entries skipped', new Error(parsed.skipped.join(', ')))
     if (autoProblem() !== '') await logOnce($, 'automation options', new Error(autoProblem()))
     await startProd($)
@@ -604,7 +604,7 @@ export const register: Register = (on, options) => {
 
   // Raised after each main-thread turn and when a window moves: the figures are the last response's, so their time is now. A poll of an idle session could not tell how old its own are.
   on('session.measure', async ($, e, next) => {
-    await publishQuota($, readingsFromUsage(e).limits)
+    await publishQuota($, accounts, readingsFromUsage(e).limits)
 
     return next(e)
   }).catch((_$, e, next) => next(e))

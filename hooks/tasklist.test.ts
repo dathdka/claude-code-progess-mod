@@ -60,3 +60,11 @@ test('a parent with work done and none running is not shown as untouched work', 
 test('a grouped list longer than its rows keeps the running task in view', () => {
   for (const rows of [1, 2, 3, 4, 5]) expect(texts(GROUPED, rows, 20)).toContain('  ● b2')
 })
+
+test('with only the open ones what is done is left out, a parent with work left keeps its count, and a finished list says so', () => {
+  const open = (items: Item[]) => taskListLines(items, 20, 20, true).map(l => l.text)
+  expect(open(list(2, 4))).toEqual(['● việc 3', '○ việc 4'])
+  expect(open(GROUPED)[0]).toBe('● Pane         1 / 2')
+  expect(open(list(4, 4))).toEqual(['Đã xong hết.'])
+  expect(open([])).toEqual([])
+})

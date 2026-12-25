@@ -2,27 +2,27 @@ import { atom, read } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import type { NightRun } from '../types'
-import { segmentLines } from './blocks'
+import { chip, segmentLines } from './blocks'
 import { nightRoom } from './layout'
 import { ownQueue, pressNight } from './night'
 import type { NightButton } from './nightlines'
 import { isPadded, nightLines } from './nightlines'
 import { NO_RUN } from './nightqueue'
-import { COLORS, GAP } from './style'
+import { GAP } from './style'
 
 const runAtom = atom({ plugin: 'task-progress', key: 'nightRun' } as const, NO_RUN as NightRun)
 
 type Ui = ReturnType<EngineInterface['ui']['resolve']>
 
 function buttonRow($: EngineInterface, ui: Ui, buttons: readonly NightButton[], inner: number) {
-  const { Box, Button, Text } = ui
-  const pad = isPadded(buttons, inner) ? ' ' : ''
+  const { Box, Button } = ui
+  const isRoomy = isPadded(buttons, inner)
 
   return (
     <Box gap={GAP} flexShrink={0}>
       {buttons.map(({ act, label }) => (
         <Button key={`night-${act}`} plain label={label} onPress={() => pressNight($, act)}>
-          <Text color={COLORS.text} backgroundColor={COLORS.track}>{`${pad}${label}${pad}`}</Text>
+          {chip(ui, label, isRoomy)}
         </Button>
       ))}
     </Box>
