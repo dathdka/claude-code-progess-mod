@@ -58,6 +58,9 @@ export function nextFoe(shown: Foe | null, groups: readonly Group[], now: number
   return own.isCurrent ? shown : fresh
 }
 
+/** The name of a bar that stands still, by which a picture with it is kept; undefined while it moves. */
+export const restingFoe = ({ done, total, at }: Foe, now: number, isMoving: boolean): string | undefined => (isMoving && now - at < FOE_MS ? undefined : `${done}/${total}`)
+
 /** The bar's health and the trail of what it just lost, as shares of its length, and how white the lost part flashes. */
 export function barAt({ done, total, before, at }: Foe, now: number, isMoving = true): { health: number; trail: number; flash: number } {
   const health = clamp01((total - done) / Math.max(1, total))

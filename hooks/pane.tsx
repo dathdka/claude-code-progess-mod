@@ -1,7 +1,7 @@
 import { atom, read } from 'claude-code'
 import type { EngineInterface, RenderInput } from 'claude-code'
 
-import type { AccountQuota, Activity, Autonomy, Board, Council, GaugeState, Item, OwnEdit, Plan, PlanView, ProdRun, Repo, SessionRow, Watch } from '../types'
+import type { AccountQuota, Activity, Autonomy, Board, Council, GaugeState, Item, Knight, OwnEdit, Plan, PlanView, ProdRun, Repo, SessionRow, Watch } from '../types'
 import { EMPTY_ACTIVITY, agentsText } from './activity'
 import { setLevel } from './auto'
 import { LEVELS, NO_AUTONOMY } from './autonomy'
@@ -31,9 +31,13 @@ import { prodText } from './prodgate'
 import { timingText } from './progress'
 import { QUOTA_FRAME_ROWS, otherQuotaRows, ownLimits, quotaRowsFor } from './quota'
 import { visibleRepos } from './repos'
+import { knightBody, knightRowsNow } from './knightpane'
+import { knightCard, knightLine } from './knightview'
+import type { KnightRow } from './knightview'
 import { pictureCard, sessionCard, taskCard, tasksNamed } from './lens'
 import { pointedAt } from './living'
 import { drawScene } from './scene'
+import { KNIGHT_ID } from './stage'
 import { sessionGroups } from './sessiongroups'
 import type { GroupId, SessionGroup } from './sessiongroups'
 import { COLORS, GAP, barParts, truncate } from './style'
@@ -63,13 +67,20 @@ const councilAtom = atom({ plugin: 'task-progress', key: 'council' } as const, n
 const boardAtom = atom({ plugin: 'task-progress', key: 'board' } as const, null as Board | null)
 const openTask = atom({ plugin: 'task-progress', key: 'openTask' } as const, '')
 const editsAtom = atom({ plugin: 'task-progress', key: 'edits' } as const, [] as OwnEdit[])
+const knightAtom = atom({ plugin: 'task-progress', key: 'knight' } as const, null as Knight | null)
+const knightProblem = atom({ plugin: 'task-progress', key: 'knightProblem' } as const, '')
 const viewAtom = atom({ plugin: 'task-progress', key: 'planView' } as const, { view: 'todo', focus: null, pressedAt: 0 } as PlanView)
 
 /** Cells between two tabs. */
 const TAB_GAP = 3
-const TAB_LABELS: Readonly<Record<PlanView['view'], string>> = { todo: 'Việc', flow: 'Luồng', plan: 'Plan', land: 'Đất' }
-/** Below this width four tabs stand one cell apart, so the status keeps some room. */
+const TAB_LABELS: Readonly<Record<PlanView['view'], string>> = { todo: 'Việc', flow: 'Luồng', plan: 'Plan', land: 'Đất', knight: 'Hiệp sĩ' }
+/** Below this width four tabs stand one cell apart, so the status keeps some room; five stand closer in any pane but a wide one. */
 const NARROW_TABS = 40
+const WIDE_TABS = 70
+const CLOSE_GAP = 2
+/** Five tabs narrower than this call the knight by a short name, and so do fewer that would leave the count no room. */
+const SHORT_TABS = 44
+const SHORT_KNIGHT = 'HS'
 const NO_TASKS: readonly PaneLine[] = [
   { text: 'Chưa có việc nào.', tone: 'text', isBold: false },
   { text: 'Claude lập kế hoạch thì việc hiện ở đây.', tone: 'dim', isBold: false },
@@ -77,7 +88,7 @@ const NO_TASKS: readonly PaneLine[] = [
 
 type Ui = ReturnType<EngineInterface['ui']['resolve']>
 /** One view's content: the header's count and note, and its rows for a number of them: plain lines, or the board's with tasks and buttons to press. */
-type View = { id: PlanView['view']; done: number; total: number; note: string; isWarning: boolean } & ({ kind: 'list'; draw: (rows: number) => PaneLine[]; kept?: number } | { kind: 'flow'; lines: FlowLine[] } | { kind: 'map'; draw: (rows: number) => MapRow[] })
+type View = { id: PlanView['view']; done: number; total: number; note: string; isWarning: boolean } & ({ kind: 'list'; draw: (rows: number) => PaneLine[]; kept?: number } | { kind: 'flow'; lines: FlowLine[] } | { kind: 'map'; draw: (rows: number) => MapRow[] } | { kind: 'knight'; rows: KnightRow[] })
 
 /** What a session shows before its first task: the news and the stuck tasks, or a line that says what will stand here. */
 function emptyView(board: Board | null, now: number, width: number): View {
@@ -143,6 +154,13 @@ async function landViews($: EngineInterface, now: number, width: number): Promis
   return [{ id: 'land', done: 0, total: 0, note, isWarning: false, kind: 'map', draw: rows => mapRows(input, rows, width) }]
 }
 
+/** The knight, or what is wrong with its file; none before that was read. */
+async function knightViews($: EngineInterface, width: number): Promise<View[]> {
+  if ((await read($, knightAtom)) === null && (await read($, knightProblem)) === '') return []
+
+  return [{ id: 'knight', done: 0, total: 0, note: '', isWarning: false, kind: 'knight', rows: await knightRowsNow($, width) }]
+}
+
 /** The views there are, the task list always first. */
 async function viewsOf($: EngineInterface, items: readonly Item[], now: number, width: number): Promise<View[]> {
   const tracked = await appliedPlans($)
@@ -151,7 +169,7 @@ async function viewsOf($: EngineInterface, items: readonly Item[], now: number, 
   const flow = hasFlow() ? [await flowView($, now, width)] : []
   const shown = plan === null && council === null ? [] : [planView(plan, council, tracked.map(t => t.path), await read($, viewAtom), now, width)]
 
-  return [await taskView($, items, now, width), ...flow, ...shown, ...(await landViews($, now, width))]
+  return [await taskView($, items, now, width), ...flow, ...shown, ...(await landViews($, now, width)), ...(await knightViews($, width))]
 }
 
 /** The open view's count and note, in at most `width` cells; the note is cut, never the count. */
@@ -172,11 +190,18 @@ function statusText(ui: Ui, open: View, width: number) {
 /** The line above the bar: a tab per view (the name alone when there is one view), and the open view's status at the right edge. */
 function headerRow($: EngineInterface, ui: Ui, views: readonly View[], open: View, width: number) {
   const { Box, Button, Text } = ui
-  const gap = views.length > 3 && width < NARROW_TABS ? 1 : TAB_GAP
-  const tabsWidth = views.reduce((sum, v) => sum + TAB_LABELS[v.id].length + gap, -gap)
+  const countWidth = open.total === 0 ? 0 : `${open.done} / ${open.total}`.length + GAP
+  const fullWidth = views.reduce((sum, v) => sum + TAB_LABELS[v.id].length + 1, -1)
+  const isShort = (views.length > 4 && width < SHORT_TABS) || fullWidth + countWidth > width
+  const nameOf = (v: View): string => (v.id === 'knight' && isShort ? SHORT_KNIGHT : TAB_LABELS[v.id])
+  const widthWith = (between: number): number => views.reduce((sum, v) => sum + nameOf(v).length + between, -between)
+  const widest = views.length > 3 && width < NARROW_TABS ? 1 : views.length > 4 && width < WIDE_TABS ? CLOSE_GAP : TAB_GAP
+  // the tabs move together before the count is cut
+  const gap = [TAB_GAP, CLOSE_GAP].find(g => g <= widest && widthWith(g) + countWidth <= width) ?? 1
+  const tabsWidth = widthWith(gap)
   const label = (v: View) => (
     <Text bold={v.id === open.id} color={v.id === open.id ? COLORS.lamp : COLORS.dim}>
-      {TAB_LABELS[v.id]}
+      {nameOf(v)}
     </Text>
   )
 
@@ -247,25 +272,35 @@ async function adviceOf($: EngineInterface, now: number, freeRows: number): Prom
   return nextUp(rows, hasFlow() ? await read($, boardAtom) : null, now)
 }
 
-/** The cards of all the rows that name a session or a task, hidden until the pointer is on the row, and that of what it is on in the painting. They lie over the advice: without it there is no room for them. */
-async function lensCards($: EngineInterface, ui: Ui, open: View, rows: readonly SessionRow[], scene: Awaited<ReturnType<typeof drawScene>>, now: number, inner: number) {
+/** The cards of all the rows that name a session or a task, hidden until the pointer is on the row, and that of what it is on in the painting. They lie over the advice: without it (`isAdvised`) there is room for the painting's alone, over the tabs while the pointer is up there. */
+async function lensCards($: EngineInterface, ui: Ui, isAdvised: boolean, open: View, rows: readonly SessionRow[], scene: Awaited<ReturnType<typeof drawScene>>, now: number, inner: number) {
   const width = inner + 2 * SIDE_PADDING
   const board = hasFlow() ? await read($, boardAtom) : null
   const named = open.kind === 'flow' ? tasksNamed(board, open.lines.map(l => l.press)) : []
-  const pointed = scene.living === undefined ? undefined : pictureCard(await pointedAt($), rows, scene.living.stage.houses, now, inner)
+  const at = await pointedAt($)
+  const pointed = scene.living === undefined ? undefined : at === KNIGHT_ID ? knightCard(await read($, knightAtom), inner) : pictureCard(at, rows, scene.living.stage.houses, now, inner)
+
+  const picture = pointed === undefined ? [] : [lensCard(ui, 'picture', pointed, scene.rows, width, true)]
+  if (!isAdvised) return picture
 
   return [
     ...named.map(t => lensCard(ui, t.key, taskCard(t, now, inner), scene.rows, width)),
     ...(open.id === 'flow' ? [] : rows.map(r => lensCard(ui, r.sessionId, sessionCard(r, now, inner), scene.rows, width))),
-    ...(pointed === undefined ? [] : [lensCard(ui, 'picture', pointed, scene.rows, width, true)]),
+    ...picture,
   ]
 }
 
-/** The foe's name and what is left of it, in the blank row under the painting that holds its bar: no row moves. */
-function foeRow(ui: Ui, scene: Awaited<ReturnType<typeof drawScene>>, inner: number) {
-  const foe = scene.living?.stage.foe ?? null
-  if (foe === null) return null
+/** The foe's name and what is left of it, in the blank row under the painting that holds its bar: no row moves. Without a foe the knight's name and level stand there. */
+function foeRow(ui: Ui, scene: Awaited<ReturnType<typeof drawScene>>, knight: Knight | null, inner: number) {
   const { Box, Text } = ui
+  const foe = scene.living?.stage.foe ?? null
+  if (foe === null) {
+    return scene.living === undefined || knight === null ? null : (
+      <Box position="absolute" top={scene.rows} left={SIDE_PADDING} width={inner} justifyContent="center">
+        <Text color={COLORS.muted}>{truncate(knightLine(knight), inner)}</Text>
+      </Box>
+    )
+  }
   const count = foeCount(foe)
   const name = truncate(foe.name, Math.max(1, inner - count.length - GAP))
 
@@ -306,7 +341,7 @@ function shareFor(open: View, room: number, wanted: PartRows): RowShares {
 
     return shareRows(room, { ...wanted, tasks: rows }, rows)
   }
-  const kept = open.id === 'flow' ? BOARD_ROWS_KEPT : Math.min(BOARD_ROWS_KEPT, open.lines.length)
+  const kept = open.kind === 'knight' || open.id === 'flow' ? BOARD_ROWS_KEPT : Math.min(BOARD_ROWS_KEPT, open.lines.length)
 
   return shareRows(room, { ...wanted, tasks: kept }, kept)
 }
@@ -325,8 +360,9 @@ async function alertRows($: EngineInterface, ui: Ui, now: number, width: number)
 }
 
 /** The open view's rows in the `rows` it got. */
-function viewBody($: EngineInterface, ui: Ui, open: View, rows: number, surface: RenderInput<'Pane'>['surface']) {
+async function viewBody($: EngineInterface, ui: Ui, open: View, rows: number, width: number, surface: RenderInput<'Pane'>['surface']) {
   const { Box } = ui
+  if (open.kind === 'knight') return knightBody($, ui, open.rows, width)
   if (open.kind === 'flow') {
     return (
       <Box flexDirection="column" flexGrow={1} marginTop={1} overflowY="scroll">
@@ -376,7 +412,7 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
   const alerts = waiting.slice(0, alertRoom(freeRows - adviceRows - night.rows - cardRows - (replay.state === 'idle' ? 0 : CHRONICLE_ROWS)))
   const alarmRows = alerts.length === 0 ? 0 : alerts.length + 1
   // the board has every session's task on it, and the map wants its room: the sessions beside them would only take rows
-  const wanted = open.id === 'flow' || open.id === 'land' ? { ...parts.wanted, waiting: 0, busy: 0, finished: 0 } : parts.wanted
+  const wanted = open.id === 'flow' || open.id === 'land' || open.id === 'knight' ? { ...parts.wanted, waiting: 0, busy: 0, finished: 0 } : parts.wanted
   const room = freeRows - adviceRows - night.rows - cardRows - alarmRows
   // the replay buttons: under the map, where the list is empty, and anywhere while a replay runs, so that it can be stopped
   const isReplayView = replay.state !== 'idle' || open.id === 'land' || (open.id === 'todo' && items.length === 0)
@@ -405,7 +441,7 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
           </Box>
         )}
         {night.node}
-        {viewBody($, ui, open, share.tasks, e.surface)}
+        {await viewBody($, ui, open, share.tasks, inner, e.surface)}
         {isReplayRow && chronicleButtons($, ui, replay)}
         {groupsBlock($, ui, parts, share, inner)}
         {section(ui, { title: 'Đang theo dõi', right: '', rightTone: 'muted', lines: listLines(ui, parts.watched.slice(0, share.watches)) }, share.gap, inner)}
@@ -413,8 +449,8 @@ export async function renderPane($: EngineInterface, e: RenderInput<'Pane'>) {
         {section(ui, { title: QUOTA_TITLE, right: quota.note, rightTone: 'warn', lines: segmentLines(ui, quota.lines) }, 1, inner)}
         {levelRow(ui, LEVELS.map(l => l.id), (await read($, autonomy)).level, inner, level => setLevel($, level))}
       </Box>
-      {prodRow(ui, prodText(await read($, prod), now), scene.rows, inner) ?? (replay.state === 'idle' ? foeRow(ui, scene, inner) : chronicleCaption(ui, replay, scene.rows, inner))}
-      {advice !== undefined && (await lensCards($, ui, open, parts.rows, scene, now, inner))}
+      {prodRow(ui, prodText(await read($, prod), now), scene.rows, inner) ?? (replay.state === 'idle' ? foeRow(ui, scene, await read($, knightAtom), inner) : chronicleCaption(ui, replay, scene.rows, inner))}
+      {await lensCards($, ui, advice !== undefined, open, parts.rows, scene, now, inner)}
     </Box>
   )
 }

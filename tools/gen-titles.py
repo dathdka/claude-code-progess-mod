@@ -14,7 +14,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, '..', 'assets', 'citadel', 'titles.bin')
 FONT = '/usr/share/fonts/truetype/noto/NotoSerif-Bold.ttf'
-TITLES = ['CƯỜNG ĐỊCH ĐÃ GỤC', 'ĐẠI NGHIỆP HOÀN THÀNH']
+TITLES = ['CƯỜNG ĐỊCH ĐÃ GỤC', 'ĐẠI NGHIỆP HOÀN THÀNH', 'KHẾ ƯỚC ĐÃ LẬP', 'HIỆP SĨ THĂNG BẬC']
 SIZE = 50
 SPACING = 5
 MARGIN = 16

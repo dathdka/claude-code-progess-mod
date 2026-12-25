@@ -4,6 +4,7 @@ import type { Engine } from 'claude-code/testing'
 
 import type { TaskStatus } from '../types'
 import { SCENE_H, SCENE_W, decode, encode } from './canvas'
+import { FALLS_MS as DRAGON_FALLS_MS } from './champion'
 import { FIRE_CUTS, FIREWORK_SIZE, HOUSE_CUTS, WINDOW_CUTS } from './cuts'
 import { FALLS_MS } from './foe'
 import { AWAKEN_MS, FELLED_MS, RAY_MS } from './show'
@@ -144,7 +145,10 @@ test('the last foe has no health left in the awakening', async ($, on) => {
   await list('A:2/2 B:1/2')
   await clock.advance(SOON)
   await list('A:2/2 B:2/2')
+  // the dragon of the last phase falls first
   await clock.advance(SOON)
+  expect(seen.awaken).toBe('')
+  await clock.advance(DRAGON_FALLS_MS + SOON)
   const pixels = decode(seen.awaken)
   const isRed = (i: number) => (pixels[i] ?? 0) > 100 && (pixels[i + 1] ?? 0) < 60
   expect(pixels.length > 0).toBe(true)
@@ -180,8 +184,13 @@ test('shows found by calls that overlap all play, one after the other', async ($
   await clock.settle()
   seen.focus = 'focused'
   await Promise.all([say('Base:2/2 Hook:0/3'), say('Base:2/2 Hook:0/3'), say('Base:2/2 Hook:0/3')])
-  await clock.advance(RAY_MS + FELLED_MS + 2 * SOON)
-  expect([seen.blits.includes('ray'), seen.blits.includes('felled')]).toEqual([true, true])
+  // what is on the screen is asked, not what was sent: a picture that stays the same is not sent again
+  const played = new Set<string>()
+  for (let ms = 0; ms < RAY_MS + FELLED_MS + 2 * SOON; ms += 400) {
+    await clock.advance(400)
+    for (const key of await pictures()) played.add(key)
+  }
+  expect([played.has('ray'), played.has('felled')]).toEqual([true, true])
   await clock.advance(SOON)
   expect((await pictures()).filter(k => k !== 'foe')).toEqual([])
   await ui.unmount()

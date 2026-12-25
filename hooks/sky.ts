@@ -7,8 +7,8 @@ type Area = { x0: number; y0: number; x1: number; y1: number; open: 'left' | 'ri
 
 export const NO_OMEN: Omen = { leaves: 0, isEmber: false, stormAt: 0, clearedAt: 0 }
 
-/** Where leaves fall: under the ends of the crown. */
-const LANES: readonly Area[] = [{ x0: 215, y0: 46, x1: 352, y1: 188, open: 'left' }, { x0: 716, y0: 74, x1: 872, y1: 212, open: 'right' }]
+/** Where leaves fall: under the ends of the crown, clear of the knight. */
+const LANES: readonly Area[] = [{ x0: 262, y0: 46, x1: 352, y1: 188, open: 'left' }, { x0: 716, y0: 74, x1: 872, y1: 212, open: 'right' }]
 /** Where a storm stands: the sky on both sides, clear of the tree and of the towers' fires. */
 const SKIES: readonly Area[] = [{ x0: 0, y0: 0, x1: 330, y1: 214, open: 'left' }, { x0: 760, y0: 0, x1: SCENE_W, y1: 214, open: 'right' }]
 
@@ -49,10 +49,13 @@ export function stormLevel({ stormAt, clearedAt }: Omen, now: number, isMoving =
 /** Whether the sky still changes: leaves fall, it rains, or the storm goes. */
 export const isSkyMoving = (omen: Omen, now: number): boolean => omen.leaves > 0 || (omen.stormAt !== 0 && (now - omen.stormAt < RAINS_MS || (omen.clearedAt !== 0 && now - omen.clearedAt < CLEARS_MS)))
 
-const areasOf = (omen: Omen): readonly Area[] => (omen.stormAt !== 0 ? SKIES : omen.leaves > 0 ? LANES : [])
+/** The signs in the sky, and whether the dragon stands on the right: no leaves fall there then. */
+export type Signs = Omen & { hasDragon?: boolean }
+const lanesOf = ({ hasDragon }: Signs): readonly Area[] => (hasDragon === true ? LANES.slice(0, 1) : LANES)
+const areasOf = (omen: Signs): readonly Area[] => (omen.stormAt !== 0 ? SKIES : omen.leaves > 0 ? lanesOf(omen) : [])
 
 /** The cells the sky's signs paint in: none on a quiet day. */
-export function skyPatches(view: View, omen: Omen): Patch[] {
+export function skyPatches(view: View, omen: Signs): Patch[] {
   return areasOf(omen).flatMap(a => patchOver(view, a.x0, a.y0, a.x1, a.y1) ?? [])
 }
 
@@ -216,7 +219,7 @@ function leavesOf(lane: Area, omen: Omen, now: number, side: number) {
 const sideOf = (view: View, patch: Patch): 0 | 1 => ((patch.column + patch.columns / 2) * view.cellW - view.left < (SCENE_W / 2) * view.scale ? 0 : 1)
 
 /** A new picture of a patch under the sky's signs: the clouds over `calm`, then rain, lightning and leaves. Without motion only the clouds. */
-export function skyOver(view: View, patch: Patch, omen: Omen, now: number, isMoving: boolean, calm: Uint8Array): Uint8Array {
+export function skyOver(view: View, patch: Patch, omen: Signs, now: number, isMoving: boolean, calm: Uint8Array): Uint8Array {
   const level = stormLevel(omen, now, isMoving)
   const since = now - omen.stormAt
   const wet = isMoving && level > 0 ? level * clamp01((RAINS_MS - since) / RAIN_ENDS_MS) : 0
@@ -227,8 +230,9 @@ export function skyOver(view: View, patch: Patch, omen: Omen, now: number, isMov
   const pen = penOf(view, patch, out)
   if (wet > 0) paintRain(pen, SKIES[side]!, now, wet)
   if (bolt !== undefined) paintBolt(pen, SKIES[side]!, bolt)
-  if (!isMoving || omen.leaves === 0) return out
-  for (const { x, y, turn, size, light } of leavesOf(LANES[side]!, omen, now, side)) {
+  const lane = lanesOf(omen)[side]
+  if (!isMoving || omen.leaves === 0 || lane === undefined) return out
+  for (const { x, y, turn, size, light } of leavesOf(lane, omen, now, side)) {
     if (omen.isEmber) glow(view, patch, x, y, 8, EMBER, 0.7 * light, out)
     paintLeaf(pen, x, y, turn, size, light, omen.isEmber)
   }

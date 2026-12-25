@@ -22,6 +22,8 @@ import { clearTestimony, configureWitness, noteCall, notePrompt, noteReport, ope
 import { DEFAULT_ACCOUNTS, parseAccounts } from './accounts'
 import { autoProblem, configureAuto, detectWatches, noteForPrompt, pollWatches, resetAuto, whyAsk } from './auto'
 import type { Account } from './accounts'
+import { closeDeeds, flushDeeds, noteAgentEnd, noteCall as noteDeedCall, notePrompt as noteDeedPrompt, resetDeeds, tickDeeds } from './deeds'
+import { PERSON_ORIGINS } from './autonomy'
 import { beginAway, configureAway, noteAnswer, noteWork, prepareReturn } from './away'
 import { renderBand } from './band'
 import { COUNCIL_COMMAND, councilAnswer, resetCouncil, runCouncilCommand, setUpCouncil, takeReport } from './council'
@@ -333,6 +335,7 @@ export const register: Register = (on, options) => {
   resetPlanWatch()
   resetCouncil()
   resetTerritory()
+  resetDeeds()
   configureAuto(options)
   configureProd(options)
   configureWitness(options)
@@ -390,6 +393,8 @@ export const register: Register = (on, options) => {
       })
     }
     await noteList($)
+    // not awaited: another session may hold the file
+    void tickDeeds($)
     void loadScene($)
     $.clock.every(PULSE_MS, () => {
       void pulse($)
@@ -402,6 +407,7 @@ export const register: Register = (on, options) => {
     })
     $.clock.every(BAND_TICK_MS, () => {
       void refreshBand($)
+      void tickDeeds($)
     })
     $.clock.every(USAGE_MS, () => {
       void refreshGauges($)
@@ -426,6 +432,8 @@ export const register: Register = (on, options) => {
     await resetWitness($, e.reason)
     await closeTerritory($)
     await removeRecord($, e.sessionId)
+    // last: another session may hold the knight's file
+    await closeDeeds($)
 
     return next(e)
   }).catch((_$, e, next) => next(e))
@@ -468,6 +476,7 @@ export const register: Register = (on, options) => {
       await endCall($, e, id, isOk(ran))
       await endProd($, id, ran)
       await clearAsk($, e.tool)
+      await noteDeedCall($, e, ran)
       if (e.tool === 'Bash') await noteTest($, e, ran)
       if (e.agentId === undefined) noteCall(e.tool, e, ran)
 
@@ -518,7 +527,10 @@ export const register: Register = (on, options) => {
     if (night.refusal !== undefined) return { drop: night.refusal }
     const note = await noteForPrompt($, night.origin)
     const noted = note === undefined ? e : { ...e, context: [...(e.context ?? []), note] }
-    if (e.command === undefined) notePrompt(e.text, origin?.kind ?? '')
+    if (e.command === undefined) {
+      notePrompt(e.text, origin?.kind ?? '')
+      noteDeedPrompt($, PERSON_ORIGINS.includes(origin?.kind ?? ''))
+    }
     // a prompt of this mod is not what the user last asked for
     if (e.command === undefined && !(origin?.kind === 'plugin' && origin.name === $.plugin.name)) {
       await setResume($, r => ({ ...notAsking(r), lastPrompt: firstLine(e.text), reply: '', asks: false, lastTurnAt: 0 }))
@@ -546,7 +558,13 @@ export const register: Register = (on, options) => {
       await noteAnswer($, e.answer, now)
       // not awaited: the turn must not wait for the models
       if (e.reason === 'answer') void testify($, e.answer)
-    } else if (!(await councilAnswer($, e))) noteReport(e.answer) // a member's vote never reaches the main thread: it is no evidence there
+    } else if (!(await councilAnswer($, e))) {
+      // a member's vote never reaches the main thread: it is no evidence there, and no work of the user's
+      noteReport(e.answer)
+      noteAgentEnd($, e)
+    }
+    // not awaited: other sessions may hold the file
+    void flushDeeds($)
 
     return next(e)
   }).catch((_$, e, next) => next(e))

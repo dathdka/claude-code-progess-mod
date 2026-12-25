@@ -4,7 +4,7 @@ import type { Patch, View } from './canvas'
 /** The letters of a title with their glow, one byte of light a pixel, in scene pixels. */
 export type Title = { width: number; height: number; light: Uint8Array }
 /** In the order of tools/gen-titles.py. */
-export const TITLES = ['felled', 'awaken'] as const
+export const TITLES = ['felled', 'awaken', 'pact', 'rise'] as const
 export type TitleName = (typeof TITLES)[number]
 
 const HEAD_BYTES = 4
