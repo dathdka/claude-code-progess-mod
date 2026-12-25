@@ -1,8 +1,8 @@
 import type { EngineInterface } from 'claude-code'
 
+import { caption } from './blocks'
 import { captionText, exportChronicle, pressChronicle } from './chronicle'
 import type { replayNow } from './chronicle'
-import { SIDE_PADDING } from './constants'
 import { MIN_LIST_ROWS } from './layout'
 import type { RowShares } from './layout'
 import { COLORS, GAP } from './style'
@@ -53,12 +53,8 @@ export function chronicleButtons($: EngineInterface, ui: Ui, replay: Replay) {
 /** The date and the sums of the replay, in the blank row under the painting; null when nothing replays. */
 export function chronicleCaption(ui: Ui, replay: Replay, sceneRows: number, inner: number) {
   if (replay.state === 'idle' || sceneRows === 0) return null
-  const { Box, Text } = ui
+  const { Text } = ui
   const text = replay.step === undefined ? 'Đang đọc nhật ký phiên…' : captionText(replay.step, inner)
 
-  return (
-    <Box position="absolute" top={sceneRows} left={SIDE_PADDING} width={inner} justifyContent="center">
-      <Text color={replay.step === undefined ? COLORS.muted : COLORS.text}>{text}</Text>
-    </Box>
-  )
+  return caption(ui, sceneRows, inner, <Text color={replay.step === undefined ? COLORS.muted : COLORS.text}>{text}</Text>)
 }

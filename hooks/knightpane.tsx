@@ -102,7 +102,7 @@ function gallery($: EngineInterface, ui: Ui, row: Extract<KnightRow, { gallery: 
   if (Image === undefined || rows < 2 || !row.gallery.every(({ figure, isSeen }, i) => !isSeen || !isFigure(figure) || sources[i] !== undefined)) return null
 
   return (
-    <Box marginTop={1} gap={GAP} flexShrink={0}>
+    <Box mono marginTop={1} gap={GAP} flexShrink={0}>
       {row.gallery.map(({ figure, isSeen, label }, i) => (
         <Box key={`slot-${figure}`} width={columns} flexDirection="column" alignItems="center" flexShrink={0}>
           <Box width={columns} height={rows} justifyContent="center" alignItems="center" {...(isSeen ? {} : { backgroundColor: COLORS.lens })}>

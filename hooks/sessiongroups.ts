@@ -49,17 +49,30 @@ function linesOf(id: GroupId, row: SessionRow, now: number, widths: Widths): Ses
   return [{ cells: nameLine(row, [status, ageOf(row.statusSince, now)].filter(t => t !== '').join(' '), widths, { name: 'dim', right: 'dim' }), about: row.sessionId }]
 }
 
+/** The session in one row for the desktop app: its name, what it waits for, and what stands at the edge. Its account is told by its card. */
+function oneRow(id: GroupId, row: SessionRow, now: number, widths: Widths): SessionLine[] {
+  const [, , right] = linesOf(id, row, now, widths)[0]?.cells ?? []
+  const isWaiting = id === 'waiting'
+  const cells: Segment[] = [
+    { text: row.name, tone: id === 'finished' ? 'muted' : 'text' },
+    { text: isWaiting ? (row.waitFor ?? '') : '', tone: 'muted' },
+    { text: right?.text.trim() ?? '', tone: isWaiting ? 'lamp' : 'muted' },
+  ]
+
+  return [{ cells, about: row.sessionId, ...(isWaiting ? { press: row } : {}) }]
+}
+
 /** The rows without what the desktop app's own sidebar lists: of its sessions only those that wait stay, as the pane says for what. */
 export const besideSidebar = (rows: readonly SessionRow[]): SessionRow[] => rows.filter(r => r.isInSidebar !== true || GROUP_OF[r.state] === 'waiting')
 
-/** The other sessions grouped by state, in the order the user needs them; a group without sessions is left out. */
-export function sessionGroups(rows: readonly SessionRow[], now: number, width: number): SessionGroup[] {
+/** The other sessions grouped by state, in the order the user needs them; a group without sessions is left out. With `isOneRow` each takes one row of three cells, for the desktop app. */
+export function sessionGroups(rows: readonly SessionRow[], now: number, width: number, isOneRow = false): SessionGroup[] {
   const longest = Math.max(0, ...rows.map(r => r.account.length))
   const widths = { label: longest === 0 ? 0 : longest + 1, full: width }
 
   return GROUPS.flatMap(({ id, title, max }) => {
     const members = rows.filter(r => GROUP_OF[r.state] === id)
 
-    return members.length === 0 ? [] : [{ id, title, count: members.length, lines: members.slice(0, max).flatMap(r => linesOf(id, r, now, widths)) }]
+    return members.length === 0 ? [] : [{ id, title, count: members.length, lines: members.slice(0, max).flatMap(r => (isOneRow ? oneRow : linesOf)(id, r, now, widths)) }]
   })
 }

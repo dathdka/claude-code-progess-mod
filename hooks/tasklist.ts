@@ -46,9 +46,12 @@ function focusOf(rows: readonly Row[]): number {
   return pending === -1 ? Math.max(0, rows.length - 1) : pending
 }
 
-/** The task list in its own order, one row per task and per parent, scrolled to the running task when it is longer than `maxRows`. */
-export function taskListLines(items: readonly Item[], maxRows: number, width: number): PaneLine[] {
-  const rows = rowsOf(items)
+const ALL_DONE: PaneLine = { text: 'Đã xong hết.', tone: 'muted', isBold: false }
+
+/** The task list in its own order, one row per task and per parent, scrolled to the running task when it is longer than `maxRows`. With `isOpenOnly` what is done is left to the header's count. */
+export function taskListLines(items: readonly Item[], maxRows: number, width: number, isOpenOnly = false): PaneLine[] {
+  const rows = rowsOf(items).filter(r => !isOpenOnly || r.status !== 'completed')
+  if (rows.length === 0 && items.length > 0) return [ALL_DONE]
 
   return scrolledLines(rows, focusOf(rows), maxRows, row => {
     const isParent = row.count !== ''

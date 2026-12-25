@@ -148,7 +148,6 @@ test('in the desktop app the knight stands still on the painting, its press open
   expect(await images()).toEqual(['citadel', 'figure-knight'])
   const source = (await ui.find({ key: 'figure-knight' }))?.props.source as { rgba: string; width: number; height: number }
   expect(source.rgba.length).toBe(Math.ceil((source.width * source.height * 4) / 3) * 4)
-  expect(await ui.find({ type: 'Text', text: /^Hóa Thân Cây Vàng bậc 2, cấp 12$/ })).toBeDefined()
   await ui.press({ key: 'figure' })
   await clock.settle()
   const cards = (await ui.findAll({ type: 'Image' })).filter(i => String(i.key).startsWith('card-'))

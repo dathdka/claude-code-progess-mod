@@ -22,17 +22,6 @@ import { COLORS } from './style'
 import { logOnce } from './watch'
 import { WINDOWS } from './world'
 
-/** The directory the session runs in; '' when it cannot be told. */
-export async function sessionDir($: EngineInterface): Promise<string> {
-  try {
-    return await $.session.cwd()
-  } catch (error) {
-    await logOnce($, 'could not read the session directory', error)
-
-    return ''
-  }
-}
-
 /** Whether the desktop app is where this session draws, and no terminal does; false when it cannot be told. */
 export async function isInAppOnly($: EngineInterface): Promise<boolean> {
   try {
@@ -288,17 +277,23 @@ export async function desktopRows($: EngineInterface, e: RenderInput<'Pane'>): P
   return Math.max(1, measure.of === rows ? measure.rows : Math.floor((rows * measure.rows) / measure.of))
 }
 
-/** The pane's body in a frame as tall as the app's own, or taller when the body is, with the ruler in its left margin. */
-export function desktopFrame($: EngineInterface, e: RenderInput<'Pane'>, body: RenderElement): RenderElement {
-  if (e.surface !== 'desktop') return body
+/** The pane in a frame as tall as the app's own, or taller when it holds more: the painting, on monospaced cells, with the `cards` that open over its foot, the content under it in the app's own face, and the ruler in the left margin. */
+export function desktopFrame($: EngineInterface, e: RenderInput<'Pane'>, painting: RenderElement | null, cards: readonly RenderElement[], content: RenderElement): RenderElement {
+  if (e.surface !== 'desktop') return content
   const { Box, Client } = $.ui.resolve(e)
   const rows = frameRows(e)
 
   return (
     <Box flexDirection="column" backgroundColor={COLORS.card} minHeight={rows}>
-      <Box mono flexDirection="column" flexGrow={1}>
-        {body}
-      </Box>
+      {painting !== null && (
+        <Box flexDirection="column" flexShrink={0}>
+          <Box mono flexDirection="column">
+            {painting}
+          </Box>
+          {cards}
+        </Box>
+      )}
+      {content}
       <Box position="absolute" left={0} top={0} width={1} height={rows}>
         <Box mono width="100%" height="100%">
           <Client key={RULER_KEY} module="./ruler.tsx" props={{ of: rows }} width="100%" height="100%" />

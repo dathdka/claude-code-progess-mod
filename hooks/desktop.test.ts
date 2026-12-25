@@ -142,3 +142,17 @@ test('a press on the sky of the painting plays fireworks as an Svg over it, and 
   expect(await shows()).toEqual(first)
   await ui.unmount()
 })
+
+test('the content is outside the monospaced part, what is done is only counted, and a bar has a segment per task', async ($, on) => {
+  await begin($, on, PNG)
+  const textIn = async (surface: 'desktop' | 'terminal') => {
+    const ui = await mountPane($, surface)
+    const found = [(await ui.find({ type: 'Text', text: /Part one/ })) !== undefined, (await ui.find({ type: 'Text', text: /Doing part two|Part two/ })) !== undefined]
+    const bar = (await ui.findAll({ type: 'Svg' })).find(s => s.props.alt === '1 / 2 việc xong')
+    await ui.unmount()
+
+    return { found, segments: String(bar?.props.source ?? '').split('<rect').length - 1 }
+  }
+  expect(await textIn('desktop')).toEqual({ found: [false, true], segments: 2 })
+  expect(await textIn('terminal')).toEqual({ found: [true, true], segments: 0 })
+})

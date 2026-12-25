@@ -41,16 +41,16 @@ function limitSegments(limit: Limit, now: number): Segment[] {
   return [name, { text: `${limit.percent}%${left === undefined ? '' : ` (reset ${left})`}`, tone: 'warn' }]
 }
 
-/** One line per other account; see `accountRows`. */
-export const otherQuotaRows = (quotas: readonly AccountQuota[], now: number, width: number): Segment[][] => accountRows(quotas.filter(q => !q.isOwn), now, width)
+/** The accounts whose figures still say something. */
+export const freshQuotas = (quotas: readonly AccountQuota[], now: number): AccountQuota[] => quotas.filter(q => q.account !== '' && q.limits.length > 0 && now - q.at <= MAX_AGE_MS)
 
-/** One line per account: its label (the session's own stands out) and windows, and at the right edge how old the reading is (left out when there is no room). */
-export function accountRows(quotas: readonly AccountQuota[], now: number, width: number): Segment[][] {
-  return quotas
-    .filter(q => q.account !== '' && q.limits.length > 0 && now - q.at <= MAX_AGE_MS)
+/** One line per other account: its label and windows, and at the right edge how old the reading is (left out when there is no room). */
+export function otherQuotaRows(quotas: readonly AccountQuota[], now: number, width: number): Segment[][] {
+  return freshQuotas(quotas, now)
+    .filter(q => !q.isOwn)
     .map(q => {
       const figures = q.limits.flatMap((limit, i): Segment[] => [...(i === 0 ? [] : [{ text: ' '.repeat(GAP), tone: 'muted' as const }]), ...limitSegments(limit, now)])
-      const cells: Segment[] = [q.isOwn ? { text: `${q.account} `, tone: 'text', isBold: true } : { text: `${q.account} `, tone: 'dim' }, ...figures]
+      const cells: Segment[] = [{ text: `${q.account} `, tone: 'dim' }, ...figures]
       const age = `${formatDuration(Math.max(0, now - q.at))} trước`
       const free = width - cells.reduce((sum, c) => sum + c.text.length, 0) - age.length
 

@@ -2619,7 +2619,7 @@ test('the pane shows the quota of both accounts, also when the other one has no 
   await ui.unmount()
 })
 
-test('in the desktop app the pane leaves the own quota and the session\'s repository to the app', async ($, on) => {
+test('in the desktop app the pane leaves the own quota and the repositories to the app, and names no section for those of several accounts', async ($, on) => {
   mockUsage(on, { value: gaugeUsage(62, 31) })
   on('session.cwd', () => ({ value: '/w/svc-a' }) as never)
   const { clock, disk } = await repoSetup($, on)
@@ -2630,21 +2630,21 @@ test('in the desktop app the pane leaves the own quota and the session\'s reposi
   const shown = async (surface: 'terminal' | 'desktop') => {
     const ui = await $.ui.mount({ plugin: 'task-progress', surface, component: 'Pane', props: { ...PANE_PROPS, bodyColumns: 60, scroll: { bodyRows: 60 } } as never, requestId: 'task-progress' })
     const found = []
-    for (const text of [/^Hạn mức /, /Context/, /^A 5 giờ/, /^B 5 giờ/, /svc-a/, /svc-b/]) if ((await ui.find({ type: 'Text', text })) !== undefined) found.push(text.source)
+    for (const text of [/^Hạn mức /, /Context/, /^A +5 giờ/, /^B +5 giờ/, /svc-a/, /svc-b/]) if ((await ui.find({ type: 'Text', text })) !== undefined) found.push(text.source)
     await ui.unmount()
 
     return found
   }
   expect(await shown('terminal')).toEqual(['^Hạn mức ', 'Context', 'svc-a', 'svc-b'])
-  expect(await shown('desktop')).toEqual(['svc-b'])
+  expect(await shown('desktop')).toEqual([])
 
   disk.put(`${ROOT}/task-progress/account.quota`, quotaFile(35))
   await clock.advance(POLL_MS)
   // one account: the app shows it
-  expect(await shown('desktop')).toEqual(['svc-b'])
+  expect(await shown('desktop')).toEqual([])
   disk.put(`${HOME}/.claude-b/task-progress/account.quota`, quotaFile(63))
   await clock.advance(POLL_MS)
-  expect(await shown('desktop')).toEqual(['^Hạn mức ', '^A 5 giờ', '^B 5 giờ', 'svc-b'])
+  expect(await shown('desktop')).toEqual(['^A +5 giờ', '^B +5 giờ'])
 })
 
 for (const { told, by } of [

@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { AccountQuota } from '../types'
-import { accountRows, otherQuotaRows, parseQuota, quotaRecord, quotaRowsFor } from './quota'
+import { otherQuotaRows, parseQuota, quotaRecord, quotaRowsFor } from './quota'
 
 const MINUTE = 60_000
 const DAY = 24 * 60 * MINUTE
@@ -33,12 +33,6 @@ test('a half-written, foreign or empty quota file reads as none, figures out of 
 
 test('another account takes one line: its figures, and how old they are at the edge', () => {
   expect(texts(otherQuotaRows([quota()], NOW, 44))).toEqual([`B 5 giờ 63%  7 ngày 40%${' '.repeat(12)}12m trước`])
-})
-
-test('side by side every account has the same line, the own label standing out', () => {
-  const rows = accountRows([quota({ account: 'A' }), quota({ isOwn: true })], NOW, 44)
-  expect(texts(rows).map(t => t.slice(0, 11))).toEqual(['A 5 giờ 63%', 'B 5 giờ 63%'])
-  expect(rows.map(r => r[0]?.isBold === true)).toEqual([false, true])
 })
 
 test('the own account and one without a label or figures get no line', () => {
