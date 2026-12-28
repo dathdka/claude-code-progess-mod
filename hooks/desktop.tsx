@@ -218,7 +218,7 @@ async function motionOn($: EngineInterface, e: RenderInput<'Pane'>, size: { colu
   const { Box, Client, Svg } = $.ui.resolve(e)
   const nodes = [
     ...sourcesOf(avif === undefined ? layers : [castleLayer(shown, avif), ...layers], now).map(({ slot, alt, source }) => (
-      <Box key={`layer-${slot}`} position="absolute" left={0} top={0} width={size.columns} height={size.rows} justifyContent="center" alignItems="center">
+      <Box key={`layer-${slot}`} position="absolute" left={0} top={0} width="100%" height={size.rows} justifyContent="center" alignItems="center">
         <Svg source={source} alt={alt} />
       </Box>
     )),
@@ -241,9 +241,11 @@ export async function desktopScene($: EngineInterface, e: RenderInput<'Pane'>, a
   const png = motion?.isPainted === true ? undefined : await paintingOf($, shown)
   if (png === undefined && motion?.isPainted !== true) return undefined
   const { Box, Image } = $.ui.resolve(e)
+  // the panel is a little wider than the whole cells it holds: the fine painting, which the app scales, takes that too
+  const isEdgeToEdge = motion?.isPainted === true && size.columns >= available
   const node = (
-    <Box width={available} justifyContent="center" flexShrink={0}>
-      <Box width={size.columns} height={size.rows} flexShrink={0}>
+    <Box width="100%" justifyContent="center" flexShrink={0}>
+      <Box width={isEdgeToEdge ? '100%' : size.columns} height={size.rows} flexShrink={0}>
         {png !== undefined && <Image key="citadel" source={{ png }} columns={size.columns} rows={size.rows} alt={`Citadel, ${shown} of ${WINDOWS.length} windows lit`} />}
         {motion?.nodes ?? (await figuresOn($, e, size))}
       </Box>

@@ -3,6 +3,7 @@ import type { EngineInterface } from 'claude-code'
 
 import type { NightRun } from '../types'
 import { chip, segmentLines } from './blocks'
+import { isDeskUi } from './deskview'
 import { nightRoom } from './layout'
 import { ownQueue, pressNight } from './night'
 import type { NightButton } from './nightlines'
@@ -36,7 +37,7 @@ export async function nightBlock($: EngineInterface, ui: Ui, now: number, inner:
   if (lines.length === 0) return { node: null, rows: 0 }
   const { Box } = ui
   const node = (
-    <Box flexDirection="column" marginTop={1} flexShrink={0}>
+    <Box flexDirection="column" marginTop={isDeskUi(ui) ? 'md' : 1} flexShrink={0}>
       {lines.map(l => (l.buttons === undefined ? segmentLines(ui, [l.cells]) : buttonRow($, ui, l.buttons, inner)))}
     </Box>
   )

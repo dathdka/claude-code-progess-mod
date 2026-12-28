@@ -14,6 +14,11 @@ type Resolved = ReturnType<EngineInterface['ui']['resolve']>
 /** The elements of the desktop pane, with the cells its rows are made for: rows drawn with them are set in the app's own face. */
 export type DeskUi = Resolved & { deskCells: number }
 
+/** Characters of the app's face that take as much room as one cell, measured on Vietnamese text. */
+export const DESK_CHARS = 1.25
+/** Wider than any fact of the return card, which the app wraps itself. */
+export const FACT_CELLS = 400
+
 export const isDeskUi = (ui: Resolved): ui is DeskUi => 'deskCells' in ui
 
 const ICON_PX = 16
@@ -45,11 +50,11 @@ function svgOf(ui: Resolved, props: { source: string; alt: string; width?: numbe
 
 type Size = 'footnote' | 'body'
 
-function wordsOf(ui: Resolved, words: readonly Words[], size: Size, isTitle = false) {
+function wordsOf(ui: Resolved, words: readonly Words[], size: Size, isTitle = false, isWrapped = false) {
   const { Text } = ui
 
   return (
-    <Text size={size} tabular wrap="truncate-end">
+    <Text size={size} tabular {...(isWrapped ? { wrap: 'wrap', maxLines: 2 } : { wrap: 'truncate-end' })}>
       {words.map(w => (
         <Text weight={isTitle ? 'medium' : w.isBold ? 'semibold' : 'regular'} color={COLORS[isTitle && w.tone === 'text' ? 'muted' : inkOf(w)]}>{w.text}</Text>
       ))}
@@ -57,7 +62,7 @@ function wordsOf(ui: Resolved, words: readonly Words[], size: Size, isTitle = fa
   )
 }
 
-function columnNode(ui: Resolved, column: Column, cells: number, size: Size, isTitle: boolean) {
+function columnNode(ui: Resolved, column: Column, cells: number, size: Size, isTitle: boolean, isWrapped: boolean) {
   const { Box } = ui
   const { bar, mark, words } = column
   if (bar !== undefined) {
@@ -67,7 +72,7 @@ function columnNode(ui: Resolved, column: Column, cells: number, size: Size, isT
 
     return svgOf(ui, { source, alt: ' ', height: THIN_PX, ...(width === undefined ? {} : { width }) })
   }
-  if (mark === undefined) return wordsOf(ui, words, size, isTitle)
+  if (mark === undefined) return wordsOf(ui, words, size, isTitle, isWrapped)
 
   return (
     <Box alignItems="center" gap={1} minWidth={0}>
@@ -79,8 +84,8 @@ function columnNode(ui: Resolved, column: Column, cells: number, size: Size, isT
   )
 }
 
-/** A row that was made for a terminal, in the app's own face: columns keep their places, the last one its edge, rules go. */
-export function deskLine(ui: DeskUi, row: readonly Segment[], size?: Size): RenderElement {
+/** A row that was made for a terminal, in the app's own face: columns keep their places, the last one its edge, rules go. With `isWrapped` a long text goes on in a second row. */
+export function deskLine(ui: DeskUi, row: readonly Segment[], size?: Size, isWrapped = false): RenderElement {
   const { Box, Text } = ui
   const { indent, columns, isFlush, isTitle } = deskRow(row, ui.deskCells)
   if (columns.length === 0) return <Text size="caption"> </Text>
@@ -90,7 +95,7 @@ export function deskLine(ui: DeskUi, row: readonly Segment[], size?: Size): Rend
   const last = columns.length - 1
 
   return (
-    <Box width="100%" alignItems="center">
+    <Box width="100%" alignItems={isWrapped ? 'flex-start' : 'center'}>
       {indent > 0 && <Box width={indent} flexShrink={0} />}
       {columns.map((column, i) => {
         const isEdge = i === last && isFlush
@@ -99,7 +104,7 @@ export function deskLine(ui: DeskUi, row: readonly Segment[], size?: Size): Rend
 
         return (
           <Box {...(isWide ? { flexGrow: 1, flexShrink: 1, minWidth: 0 } : { flexShrink: 0 })} {...(isWide || isEdge || column.bar !== undefined ? {} : { width: cells })} {...(isEdge || (i > 0 && columns[i - 1]?.bar !== undefined) ? { paddingLeft: 2 } : {})}>
-            {columnNode(ui, column, ui.deskCells, isEdge && !isTitle ? 'footnote' : textSize, isTitle)}
+            {columnNode(ui, column, ui.deskCells, isEdge && !isTitle ? 'footnote' : textSize, isTitle, isWrapped && isWide)}
           </Box>
         )
       })}

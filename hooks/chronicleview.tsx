@@ -1,6 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import { caption } from './blocks'
+import { isDeskUi } from './deskview'
 import { captionText, exportChronicle, pressChronicle } from './chronicle'
 import type { replayNow } from './chronicle'
 import { MIN_LIST_ROWS } from './layout'
@@ -39,7 +40,7 @@ export function chronicleButtons($: EngineInterface, ui: Ui, replay: Replay) {
   )
 
   return (
-    <Box marginTop={1} gap={GAP} flexShrink={0}>
+    <Box marginTop={isDeskUi(ui) ? 'lg' : 1} gap={GAP} flexShrink={0}>
       {RANGES.map(([range, label]) => {
         const isOn = replay.state !== 'idle' && replay.range === range
 
